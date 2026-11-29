@@ -26,6 +26,17 @@ For build level release notes see https://github.com/mtconnect/cppagent/
 
 ## [Unreleased]
 
+### Changed
+
+- Reverted the MTConnect schema from 2.8 to 2.7 in `agent.cfg` and all device XML config files. MTConnect has published 2.8 only as JSON schema; `MTConnectDevices_2.8.xsd` does not exist (404), so the 2.8 `schemaLocation` could not be validated.
+- Adapter AFGs now send `* mtconnectVersion: 2.7` (was 2.3) to match the agent schema.
+
+### Fixed
+
+- `discrete="FALSE"` on `saw_maintenance_list` changed to `discrete="false"` in all device XMLs (invalid xs:boolean).
+- `SmartSaw_DC22A-SCT.xml`: corrected the `xmlns:xsi` namespace (`http:://` typo).
+- All 23 device XMLs now validate against `MTConnectDevices_2.7_1.0.xsd`.
+
 # [Released]
 
 ## [4.2.2] - 2026/09/07 - max harris
