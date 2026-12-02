@@ -99,8 +99,8 @@ This will:
 
 ```bash
 sudo systemctl status ipc-dashboard
-# or
-curl http://localhost:8000/health
+# or check that the login page loads (prints 200)
+curl -s -o /dev/null -w "%{http_code}\n" http://localhost:8000/
 ```
 
 Then open a browser to `http://<ipc-ip>:8000/`.
