@@ -114,7 +114,7 @@ MQTT sink (optional, enabled by default in config):
   - MqttSampleInterval = 500ms
   - MqttSampleCount = 1000
   - MqttRetain = yes
-  - MqttQOS = at_least_once
+  - MqttQOS = 1 (at least once; the agent reads this as a number)
 
 Static content and styles:
 - Files { schemas { Path = /mtconnect/data/schemas, Location = /schemas/ }, styles { Path = /mtconnect/data/styles, Location = /styles/ }, Favicon { Path = /mtconnect/data/styles, Location = /styles/ } }
