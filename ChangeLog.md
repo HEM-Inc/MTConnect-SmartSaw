@@ -36,6 +36,7 @@ For build level release notes see https://github.com/mtconnect/cppagent/
 - `discrete="FALSE"` on `saw_maintenance_list` changed to `discrete="false"` in all device XMLs (invalid xs:boolean).
 - `SmartSaw_DC22A-SCT.xml`: corrected the `xmlns:xsi` namespace (`http:://` typo).
 - All 23 device XMLs now validate against `MTConnectDevices_2.7_1.0.xsd`.
+- `agent.cfg` MqttService topics use `[device]` instead of `#` (e.g. `mtconnect/probe/[device]`). The agent appends the device UUID to a topic without `[device]`, so it published to `mtconnect/probe/#/<uuid>`; `#` is not allowed in a publish topic and mosquitto disconnected the `mtc_agent` client every 5 s ("malformed packet"), so nothing reached the `mtconnect/` topics.
 
 # [Released]
 
