@@ -14,10 +14,10 @@ Help(){
     echo "Syntax: ssUpgrade.sh [-A|-a File_Name|-j File_Name|-d File_Name|-c File_Name|-u Serial_number|-b|-B|-i|-m|-h]"
     echo "options:"
     echo "-A                Update the MTConnect Agent, HEMsaw adapter, ODS, MQTT, Devctl and Mongodb application"
-    echo "-a File_Name      Declare the afg file name; Defaults to - SmartSaw_DC_HA.afg"
-    echo "-j File_Name      Declare the JSON file name; Defaults to - SmartSaw_alarms.json"
-    echo "-d File_Name      Declare the MTConnect agent device file name; Defaults to - SmartSaw_DC_HA.xml"
-    echo "-c File_Name      Declare the Device control config file name; Defaults to - devctl_json_config.json"
+    echo "-a File_Name      Declare the afg file name and update the adapter; Defaults to - SmartSaw_DC_HA.afg"
+    echo "-j File_Name      Declare the JSON file name and update the adapter; Defaults to - SmartSaw_alarms.json"
+    echo "-d File_Name      Declare the MTConnect agent device file name and update the agent; Defaults to - SmartSaw_DC_HA.xml"
+    echo "-c File_Name      Declare the Device control config file name and update devctl; Defaults to - devctl_json_config.json"
     echo "-u Serial_number  Declare the serial number for the uuid; Defaults to - SmartSaw"
     echo "                  Triggers a full update so the serial number propagates to all configs"
     echo "-b                Enable MQTT bridge mode; persists ON in env.sh"
@@ -373,17 +373,21 @@ while getopts ":a:j:d:c:u:AbBhmi" option; do
             exit;;
         A) # Update All Containers
             run_full_update=true;;
-        a) # Enter an AFG file name
+        a) # Enter an AFG file name and update the adapter
             Afg_File="$OPTARG"
+            run_update_adapter=true
             [[ -f "$SCRIPT_DIR/env.sh" ]] && sed -i "s|^export Afg_File=.*|export Afg_File=\"$Afg_File\"|" "$SCRIPT_DIR/env.sh";;
-        j) # Enter JSON file name
+        j) # Enter JSON file name and update the adapter
             Json_File="$OPTARG"
+            run_update_adapter=true
             [[ -f "$SCRIPT_DIR/env.sh" ]] && sed -i "s|^export Json_File=.*|export Json_File=\"$Json_File\"|" "$SCRIPT_DIR/env.sh";;
-        d) # Enter a Device file name
+        d) # Enter a Device file name and update the agent
             Device_File="$OPTARG"
+            run_update_agent=true
             [[ -f "$SCRIPT_DIR/env.sh" ]] && sed -i "s|^export Device_File=.*|export Device_File=\"$Device_File\"|" "$SCRIPT_DIR/env.sh";;
-        c) # Enter a Device file name
+        c) # Enter a Device control file name and update devctl
             DevCTL_File="$OPTARG"
+            run_update_devctl=true
             [[ -f "$SCRIPT_DIR/env.sh" ]] && sed -i "s|^export DevCTL_File=.*|export DevCTL_File=\"$DevCTL_File\"|" "$SCRIPT_DIR/env.sh";;
         u) # Enter a serial number for the UUID
             Serial_Number="$OPTARG"
