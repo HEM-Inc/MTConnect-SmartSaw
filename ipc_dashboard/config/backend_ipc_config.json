@@ -1,5 +1,5 @@
 {
-    "deployment_path": "~/MTConnect-SmartSaw",
+    "deployment_path": "..",
     "binary_release_repository" : {
 	"repo_name": "ipc-dashboard-release",
 	"repo_owner": "HEM-Inc"

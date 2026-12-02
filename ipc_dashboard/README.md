@@ -150,7 +150,7 @@ The generated service (`/etc/systemd/system/ipc-dashboard.service`) runs:
 
 ```json
 {
-    "deployment_path": "/home/hemsaw/MTConnect-SmartSaw",
+    "deployment_path": "..",
     "binary_release_repository" : {
         "repo_name": "ipc-dashboard-release",
         "repo_owner": "HEM-Inc"
@@ -180,6 +180,8 @@ The generated service (`/etc/systemd/system/ipc-dashboard.service`) runs:
     }
 }
 ```
+
+`deployment_path` is the SmartSaw install directory (the one holding `env.sh`, `ssUpgrade.sh` and `ipc_dashboard/`). The default `..` is resolved against the dashboard's working directory, which the systemd unit installed by `dashService.sh` always sets to `<install dir>/ipc_dashboard`, so it points at the install directory wherever the repo was cloned (`~/mtconnect`, `~/MTConnect-SmartSaw`, ...). Leave it as `..` unless the dashboard is run some other way; an absolute path also works but has to match the machine, and editing it makes the file a local change that `git pull` can conflict on. If the path does not exist, the dashboard exits at startup with `Deployment path not configured in config`.
 
 `binary_release_repository` is metadata only — `dashService.sh` pulls `ipc-dashboard` binary releases from a hardcoded `GITHUB_OWNER`/`GITHUB_REPO` (`HEM-Inc`/`ipc-dashboard-release`) at the top of the script, not from this file.
 
