@@ -39,6 +39,7 @@ For build level release notes see https://github.com/mtconnect/cppagent/
 - `agent.cfg` MqttService topics use `[device]` instead of `#` (e.g. `mtconnect/probe/[device]`). The agent appends the device UUID to a topic without `[device]`, so it published to `mtconnect/probe/#/<uuid>`; `#` is not allowed in a publish topic and mosquitto disconnected the `mtc_agent` client every 5 s ("malformed packet"), so nothing reached the `mtconnect/` topics.
 - `agent.cfg` sets `MqttQOS = 1` instead of `at_least_once`. The agent reads the option as a number and logged `Cannot convert option at_least_once: stoi` at startup; it fell back to its default of 1, so delivery (QoS 1, at least once) is unchanged.
 - IPC dashboard `deployment_path` defaults to `..` (the install directory, resolved from the dashboard's working directory) instead of `~/MTConnect-SmartSaw`. Machines cloned anywhere else, such as `~/mtconnect`, failed at startup with `Deployment path not configured in config` after a dashboard update.
+- `ssUpgrade.sh -a`, `-j`, `-d` and `-c` now update the component that uses the file (adapter for `-a`/`-j`, agent for `-d`, devctl for `-c`). They only recorded the file name in `env.sh`, so without `-A` the script restarted every container and copied nothing. This is what the IPC dashboard's Restart System runs when files are selected.
 
 # [Released]
 
