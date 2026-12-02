@@ -105,10 +105,10 @@ Adapter connection:
 MQTT sink (optional, enabled by default in config):
 - Sinks { MqttService { MqttHost = mosquitto, MqttPort = 1883, MqttUserName = mtconnect, MqttPassword = mtconnect, MqttClientId = mtc_agent } }
 - Topics:
-  - ProbeTopic = mtconnect/probe/#
-  - CurrentTopic = mtconnect/current/#
-  - SampleTopic = mtconnect/sample/#
-  - AssetTopic = mtconnect/asset/#
+  - ProbeTopic = mtconnect/probe/[device]
+  - CurrentTopic = mtconnect/current/[device]
+  - SampleTopic = mtconnect/sample/[device]
+  - AssetTopic = mtconnect/asset/[device]
 - Publishing:
   - MqttCurrentInterval = 10000ms
   - MqttSampleInterval = 500ms
