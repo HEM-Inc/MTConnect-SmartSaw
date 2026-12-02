@@ -13,7 +13,7 @@
 | # | Component | Dependency | Deployed as | Risk | Why |
 |---|-----------|------------|-------------|------|-----|
 | 1 | mongodb | **MongoDB Server 4.4** | `mongo:4.4` (Docker Hub) | HIGH | EOL since Feb 2024 — no security patches. Affected by MongoBleed (CVE-2025-14847, unauthenticated heap exposure, patched 8.0.17/7.0.29/6.0.29; 4.4 never patched). Repo's own `mongodb/Dockerfile` already builds a patched 8.0 image. |
-| 2 | watchtower | **containrrr/watchtower** | `containrrr/watchtower` (latest) | HIGH | Upstream **archived (read-only) since Nov 2024**; actively maintained fork is `nickfedor/watchtower`. Runs with `docker.sock` = root-equivalent on the IPC host. |
+| 2 | watchtower | **nickfedor/watchtower** | `nickfedor/watchtower:1.24.3` | OK | Switched from the archived `containrrr/watchtower` to the maintained fork, pinned to a release. Runs with `docker.sock` = root-equivalent on the IPC host. |
 | 3 | adapter (C++) | OpenSSL 3.0.13 (Conan pin) | compiled into `hemsaw/smartsaw-adapter` | WATCH | Pinned in `conanfile.py`; affected by 2025-2026 OpenSSL 3.0-line CVEs (incl. High-severity CVE-2025-15467, fixed 3.0.19; latest 3.0 patch is 3.0.22). Bump pin to 3.0.22. |
 | 4 | ods (C++) | OpenSSL 3.0.13 (Conan pin) | compiled into `hemsaw/ods` | WATCH | Same pin as adapter — bump together. |
 | 5 | agent (C++) | libxml2 2.11.7 (Conan pin) | compiled into `hemsaw/mtconnect` | WATCH | EOL-ish; 2.13.x is current branch (2.12.x LTS). CVE-2025-6021 fixes land in 2.13/2.12. Plan a pin bump. |
@@ -37,7 +37,7 @@
 | ods | `ods` | `hemsaw/ods:latest` | `ODS` | `Dockerfile`, `conanfile adapter`, `conanfile.py` |
 | devctl | `devctl` | `hemsaw/devctl:latest` | `SSC/devctl` (HEM-Inc/SmartSawConnect) | `SSC/devctl/Dockerfile` (pip, inline) |
 | mongodb | `mongodb` | `mongo:4.4` (Docker Hub, **stale pin**) | `mongodb` (HEM-Inc) builds 8.0 | `mongodb/Dockerfile` |
-| watchtower | `watchtower` | `containrrr/watchtower` | upstream (archived); fork `nicholas-fedor/watchtower` | Docker Hub image |
+| watchtower | `watchtower` | `nickfedor/watchtower:1.24.3` | `nicholas-fedor/watchtower` (maintained fork of the archived `containrrr/watchtower`) | Docker Hub image |
 | — host systemd | `ipc-dashboard` | prebuilt binary (Nuitka) | `ipc-dashboard` (HEM-Inc) | `requirements.txt` |
 
 Ports exposed on host: 7878 (adapter SHDR), 5000 (agent HTTP), 1883 + 8883 (MQTT plain/TLS), 9625 (ODS), 27017 (**loopback-only** — good), plus IPC dashboard on 8000 (host process).
@@ -76,7 +76,7 @@ Python 3.11-slim, inline pip install (unpinned): xmltodict, requests, pydantic, 
 - mongo-cxx-driver/3.8.1 in ODS supports server 8.0; verify end-to-end after upgrade.
 
 ### 3.7 watchtower
-`containrrr/watchtower:latest` — **upstream archived Nov 2024, unmaintained.** Maintained fork: `nickfedor/watchtower` (`nickfedor/watchtower` on Docker Hub). Runs with host `docker.sock` (root-equivalent); schedules 03:00 with cleanup/rolling-restart; enabled for app containers, disabled for mongodb. Swap to the fork image to keep receiving fixes (see Finding #2).
+`nickfedor/watchtower:1.24.3`, the maintained fork of the archived `containrrr/watchtower`. It negotiates the Docker API version, so it runs on Docker 29 (minimum API 1.44), which rejects the old image's fixed API 1.25, and on older Docker. Runs with host `docker.sock` (root-equivalent); schedules 03:00 with cleanup/rolling-restart; enabled for app containers, disabled for mongodb. Bump the pinned tag when updating it (see Finding #2).
 
 ### 3.8 ipc-dashboard (host systemd service, not containerized)
 Python/FastAPI host process deployed as a Nuitka binary from HEM-Inc/ipc-dashboard.
@@ -107,9 +107,10 @@ Notable: `standard-imghdr` is a Python 3.13-compat shim (imghdr was removed from
 `docker-compose.yml` line 113 pins `mongo:4.4`. Server 4.4 reached EOL Feb 2024 (no security fixes) and is affected by **CVE-2025-14847 ("MongoBleed")** — unauthenticated heap information disclosure via compressed protocol messages, disclosed Oct 2025, fixed in 8.0.17 / 7.0.29 / 6.0.29 (4.4 never gets a fix). Even with the loopback-only port binding, this is the stack's highest-risk item.
 **Fix:** migrate to the HEM-Inc `mongodb` repo's approved 8.0 image (it even ships the 5.0/6.0/7.0 binaries for the FCV step-through), then update the compose `image:` pin. Until migrated, at minimum pull the latest 4.4.x image (4.4.29) to pick up OS-level fixes, though the DB engine itself remains unpatched.
 
-### Finding #2 (HIGH) — Watchtower upstream is dead
+### Finding #2 (RESOLVED) — Watchtower upstream is dead
 `containrrr/watchtower` was archived (read-only) in Nov 2024. The stack's auto-updater is on the root Docker socket with 03:00 rolling restarts, so an unmaintained auto-updater is a real exposure (a future Docker API change could also break it or, worse, an abandoned image is a stale-CVE liability).
 **Fix:** switch to the maintained fork `nickfedor/watchtower` (GitHub: nicholas-fedor/watchtower; same env/labels, docs at watchtower.nickfedor.com) and pin a version tag instead of `latest`.
+**Done:** compose uses `nickfedor/watchtower:1.24.3`. The old image had also stopped working on Docker 29: it uses API 1.25, below Docker 29's minimum of 1.44, so it restarted in a loop.
 
 ### Finding #3 (WATCH) — Unpinned Python deps and `:latest` images
 devctl and SSC backend install unpinned dependencies at build time; all five HEMsaw images are `:latest`. For a reliable birth certificate you want to know *exactly* what shipped.
