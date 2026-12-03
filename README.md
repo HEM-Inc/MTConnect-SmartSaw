@@ -129,7 +129,7 @@ options:
 Upgrades existing components and restarts services. The upgrade process now runs in parallel for improved performance and includes support for reinitializing MongoDB parts and job databases. Passing `-u` with a new serial number triggers a full component update so the serial number propagates to all configuration files.
 
 ```bash
-Syntax: ssUpgrade.sh [-A|-a File_Name|-j File_Name|-d File_Name|-c File_Name|-u Serial_number|-b|-m|-i|-h]
+Syntax: ssUpgrade.sh [-A|-a File_Name|-j File_Name|-d File_Name|-c File_Name|-u Serial_number|-b|-B|-m|-i|-h]
 
 options:
 -A                Update the MTConnect Agent, HEMsaw adapter, ODS, MQTT, Devctl, and Mongodb application
@@ -139,7 +139,8 @@ options:
 -c File_Name      Declare the Device control config file name and update devctl; Defaults to - devctl_json_config.json
 -u Serial_number  Declare the serial number for the uuid; Defaults to - SmartSaw
                   Triggers a full update so the serial number propagates to all configs
--b                Update the MQTT broker to use the bridge configuration; runs - mosq_bridge.conf
+-b                Enable MQTT bridge mode and update the broker; runs - mosq_bridge.conf; persists ON in env.sh
+-B                Disable MQTT bridge mode and update the broker; runs - mosquitto.conf; persists OFF in env.sh
 -m                Update the MongoDB database with default materials
 -i                ReInit the MongoDB parts and job databases
 -h                Print this Help.

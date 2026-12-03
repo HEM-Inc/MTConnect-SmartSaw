@@ -20,8 +20,8 @@ Help(){
     echo "-c File_Name      Declare the Device control config file name and update devctl; Defaults to - devctl_json_config.json"
     echo "-u Serial_number  Declare the serial number for the uuid; Defaults to - SmartSaw"
     echo "                  Triggers a full update so the serial number propagates to all configs"
-    echo "-b                Enable MQTT bridge mode; persists ON in env.sh"
-    echo "-B                Disable MQTT bridge mode (standard broker); persists OFF in env.sh"
+    echo "-b                Enable MQTT bridge mode and update the broker; persists ON in env.sh"
+    echo "-B                Disable MQTT bridge mode and update the broker (standard config); persists OFF in env.sh"
     echo "-i                ReInit the MongoDB parts and job databases"
     echo "-m                Update the MongoDB database with default materials"
     echo "-h                Print this Help."
@@ -398,8 +398,9 @@ while getopts ":a:j:d:c:u:AbBhmi" option; do
             run_update_materials=true;;
         i) # Init Mongodb jobs and parts
             run_init_jp=true;;
-        b) # Enable MQTT Bridge
+        b) # Enable MQTT Bridge and redeploy the broker config
             run_update_mqtt_bridge=true
+            run_update_mqtt_broker=true
             Use_MQTT_Bridge=true
             if [[ -f "$SCRIPT_DIR/env.sh" ]]; then
                 if grep -q "^export Use_MQTT_Bridge=" "$SCRIPT_DIR/env.sh"; then
@@ -409,8 +410,9 @@ while getopts ":a:j:d:c:u:AbBhmi" option; do
                 fi
             fi
             ;;
-        B) # Disable MQTT Bridge
+        B) # Disable MQTT Bridge and redeploy the standard broker config
             run_update_mqtt_bridge=false
+            run_update_mqtt_broker=true
             Use_MQTT_Bridge=false
             if [[ -f "$SCRIPT_DIR/env.sh" ]]; then
                 if grep -q "^export Use_MQTT_Bridge=" "$SCRIPT_DIR/env.sh"; then
