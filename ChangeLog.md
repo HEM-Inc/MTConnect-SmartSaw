@@ -41,6 +41,7 @@ For build level release notes see https://github.com/mtconnect/cppagent/
 - IPC dashboard `deployment_path` defaults to `..` (the install directory, resolved from the dashboard's working directory) instead of `~/MTConnect-SmartSaw`. Machines cloned anywhere else, such as `~/mtconnect`, failed at startup with `Deployment path not configured in config` after a dashboard update.
 - `ssUpgrade.sh -a`, `-j`, `-d` and `-c` now update the component that uses the file (adapter for `-a`/`-j`, agent for `-d`, devctl for `-c`). They only recorded the file name in `env.sh`, so without `-A` the script restarted every container and copied nothing. This is what the IPC dashboard's Restart System runs when files are selected.
 - Watchtower uses `nickfedor/watchtower:1.24.3`, the maintained fork of `containrrr/watchtower`. `containrrr/watchtower` is no longer maintained and always uses Docker API 1.25, which Docker 29 rejects (`client version 1.25 is too old. Minimum supported API version is 1.44`), so watchtower restarted in a loop and no nightly image updates ran. The fork negotiates the API version with each machine's Docker, so it works on both older and newer Docker. The `WATCHTOWER_*` settings and `com.centurylinklabs.watchtower.enable` labels are unchanged.
+- `ssUpgrade.sh -b` and `-B` now update the MQTT broker. `-B` only set `Use_MQTT_Bridge="false"` in `env.sh`; without `-A` the deployed `mosquitto.conf` kept the bridge connection, so the bridge stayed on. `-B` now redeploys the standard `mosquitto.conf`, and `-b` the bridge config.
 
 # [Released]
 
