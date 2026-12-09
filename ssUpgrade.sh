@@ -38,16 +38,21 @@ Help(){
 # Docker                                                   #
 ############################################################
 # Function to install and run Docker
+# Images were pulled before anything was stopped (see "Pull images" below).
 RunDocker(){
     if service_exists docker; then
         echo "Shutting down any old Docker containers"
-        docker compose down
-
-        echo "Pulling latest Docker images..."
-        docker compose pull
+        if ! docker compose down; then
+            echo "ERROR: 'docker compose down' failed; the containers were not restarted." >&2
+            exit 1
+        fi
 
         echo "Starting up the Docker containers..."
-        docker compose up --remove-orphans -d
+        if ! docker compose up --remove-orphans -d; then
+            echo "ERROR: 'docker compose up' failed; some containers may not be running." >&2
+            echo "       Check 'docker compose ps', fix the cause, then run this script again." >&2
+            exit 1
+        fi
     fi
 
     # Display logs
@@ -476,6 +481,9 @@ if ! docker compose version &> /dev/null; then
     fi
 fi
 
+# Stop before changing anything if docker-compose.yml does not parse
+check_compose_file || exit 1
+
 # check if install or upgrade
 if [[ ! -f /etc/mtconnect/config/agent.cfg ]]; then
     echo 'ERROR: System appears not to be installed (/etc/mtconnect/config/agent.cfg missing).'
@@ -547,10 +555,23 @@ if [[ ! -f ./devctl/config/$DevCTL_File ]]; then
     exit 1
 fi
 
+# Pull images while the old containers are still running, so a failed pull
+# (no network, or a pinned tag that is not published) leaves the saw running.
+if service_exists docker; then
+    echo "Pulling Docker images..."
+    if ! docker compose pull; then
+        echo "ERROR: 'docker compose pull' failed; nothing was changed and the containers are still running." >&2
+        exit 1
+    fi
+fi
+
 # Shutdown any old Docker containers before updating files
 if service_exists docker; then
     echo "Shutting down any old Docker containers"
-    docker compose down
+    if ! docker compose down; then
+        echo "ERROR: 'docker compose down' failed; no files were updated." >&2
+        exit 1
+    fi
 fi
 echo ""
 

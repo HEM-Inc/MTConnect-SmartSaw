@@ -15,6 +15,25 @@ service_exists() {
 }
 
 
+# Check that docker-compose.yml in the current directory is valid before
+# anything is stopped or changed. `docker compose` fails on every command when
+# the file does not parse, for example after a `git pull` or `git stash pop`
+# leaves conflict markers in it.
+# Prints an error and returns 1 if the file is invalid.
+check_compose_file() {
+    local out
+    if out=$(docker compose config -q 2>&1); then
+        return 0
+    fi
+    echo "ERROR: docker-compose.yml is not valid; nothing was changed." >&2
+    echo "$out" >&2
+    if grep -qE '^(<<<<<<<|>>>>>>>)' docker-compose.yml 2>/dev/null; then
+        echo "       It contains git conflict markers (<<<<<<< / >>>>>>>), for example from" >&2
+        echo "       'git pull' or 'git stash pop'. Resolve them, then run this script again." >&2
+    fi
+    return 1
+}
+
 # Validate command-line arguments for common formatting mistakes.
 # Prints an error and returns 1 if a standalone dash or standalone
 # letter (likely a mistyped option) is found.
