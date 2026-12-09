@@ -1,9 +1,13 @@
 # version: "3.8"
+# Image pins: Watchtower updates each container within the tag it is pinned to, so saws
+# take patch releases automatically and a new minor (major for the adapter, whose
+# VERSIONING.md bumps the major for any config change) only with ssUpgrade, together
+# with the configs this repo copies to /etc. Bump a pin here to roll out a new version.
 services:
   mtc_adapter:
     container_name: mtc_adapter
     hostname: mtc_adapter
-    image: hemsaw/smartsaw-adapter:latest
+    image: hemsaw/smartsaw-adapter:2
     user: adapter
     labels:
       - "com.centurylinklabs.watchtower.enable=true"
@@ -24,7 +28,7 @@ services:
   mtc_agent:
     container_name: mtc_agent
     hostname: mtc_agent
-    image: hemsaw/mtconnect:latest
+    image: hemsaw/mtconnect:2.8
     user: agent
     entrypoint: "/usr/bin/mtcagent run /mtconnect/config/agent.cfg"
     working_dir: "/home/agent"
@@ -48,7 +52,7 @@ services:
   mosquitto:
     container_name: mosquitto
     hostname: mosquitto
-    image: hemsaw/mosquitto:latest
+    image: hemsaw/mosquitto:2.1
     labels:
       - "com.centurylinklabs.watchtower.enable=true"
     volumes:
@@ -68,7 +72,7 @@ services:
   ods:
     container_name: ods
     hostname: ods
-    image: hemsaw/ods:latest
+    image: hemsaw/ods:1.2
     user: ods
     working_dir: "/ods"
     labels:
@@ -89,7 +93,7 @@ services:
   devctl:
     container_name: devctl
     hostname: devctl
-    image: hemsaw/devctl:latest
+    image: hemsaw/devctl:1.2
     user: devctl
     working_dir: "/devctl"
     labels:
@@ -139,11 +143,15 @@ services:
         max-file: "3"
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock
-      - /etc/timezone:/etc/timezone:ro
+      # Watchtower reads the time zone from /etc/localtime (or TZ), not /etc/timezone;
+      # without it WATCHTOWER_SCHEDULE runs in UTC.
+      - /etc/localtime:/etc/localtime:ro
     environment:
       - WATCHTOWER_CLEANUP=true
       - WATCHTOWER_LABEL_ENABLE=true
       - WATCHTOWER_REMOVE_VOLUMES=true
       - WATCHTOWER_INCLUDE_RESTARTING=true
       - WATCHTOWER_ROLLING_RESTART=true
+      # Machines that are powered off overnight miss the 03:00 run, so also check at boot.
+      - WATCHTOWER_UPDATE_ON_START=true
       - WATCHTOWER_SCHEDULE=0 0 3 * * *

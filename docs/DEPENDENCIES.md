@@ -22,7 +22,7 @@
 | 8 | ssc fastapi | unpinned pip deps (35 entries) | `SSC/backend/fastapi` build | WATCH | No lockfile — every image build resolves fresh versions. Add a lock/hash-pinned set for the birth certificate to be exact. |
 | 9 | devctl | unpinned pip deps (6 pkgs, `python:3.11-slim`) | `hemsaw/devctl` | WATCH | Same: unpinned; add pins/lock. |
 | 10 | ipc-dashboard | gitpython pinned `<3.2.0` | host systemd service, not in Docker | OK | Pinned with upper bound, built as binary with Nuitka. |
-| 11 | mosquitto | eclipse-mosquitto:openssl | `hemsaw/mosquitto:latest` | OK | Upstream images patched regularly; rebuilt image tracked here. |
+| 11 | mosquitto | eclipse-mosquitto:openssl | `hemsaw/mosquitto:2.1` | OK | Upstream images patched regularly; rebuilt image tracked here. |
 | 12 | mongodb image | mongo 8.0 + OS patches + FCV binaries (5.0/6.0/7.0) | `hemsaw/mongodb` (built) | OK | The repo's approved 8.0 image with OS-level CVE patching. Use it in compose (see Finding #1). |
 
 ---
@@ -31,11 +31,11 @@
 
 | Compose service | Container name | Image | Source repo (sibling) | Deps live in |
 |---|---|---|---|---|
-| adapter | `mtc_adapter` | `hemsaw/smartsaw-adapter:latest` | `MTConnect-SmartAdapter` | `Dockerfile`, `conanfile.py` |
-| agent | `mtc_agent` | `hemsaw/mtconnect:latest` | `MTConnect-Agent` (of github.com/HEM-Inc/MTConnect) | `Dockerfile` |
-| mqtt | `mtc_broker` | `hemsaw/mosquitto:latest` | `mosquitto` | `Dockerfile` (from `eclipse-mosquitto:openssl`) |
-| ods | `ods` | `hemsaw/ods:latest` | `ODS` | `Dockerfile`, `conanfile adapter`, `conanfile.py` |
-| devctl | `devctl` | `hemsaw/devctl:latest` | `SSC/devctl` (HEM-Inc/SmartSawConnect) | `SSC/devctl/Dockerfile` (pip, inline) |
+| adapter | `mtc_adapter` | `hemsaw/smartsaw-adapter:2` | `MTConnect-SmartAdapter` | `Dockerfile`, `conanfile.py` |
+| agent | `mtc_agent` | `hemsaw/mtconnect:2.8` | `MTConnect-Agent` (of github.com/HEM-Inc/MTConnect) | `Dockerfile` |
+| mqtt | `mtc_broker` | `hemsaw/mosquitto:2.1` | `mosquitto` | `Dockerfile` (from `eclipse-mosquitto:openssl`) |
+| ods | `ods` | `hemsaw/ods:1.2` | `ODS` | `Dockerfile`, `conanfile adapter`, `conanfile.py` |
+| devctl | `devctl` | `hemsaw/devctl:1.2` | `SSC/devctl` (HEM-Inc/SmartSawConnect) | `SSC/devctl/Dockerfile` (pip, inline) |
 | mongodb | `mongodb` | `mongo:4.4` (Docker Hub, **stale pin**) | `mongodb` (HEM-Inc) builds 8.0 | `mongodb/Dockerfile` |
 | watchtower | `watchtower` | `nickfedor/watchtower:1.24.3` | `nicholas-fedor/watchtower` (maintained fork of the archived `containrrr/watchtower`) | Docker Hub image |
 | — host systemd | `ipc-dashboard` | prebuilt binary (Nuitka) | `ipc-dashboard` (HEM-Inc) | `requirements.txt` |
@@ -55,7 +55,7 @@ C++ SHDR adapter. Build base `ubuntu:24.04` (Dockerfile_conan), Conan dependenci
 - cmake/3.28.1 (tool only, not shipped).
 
 ### 3.2 hemsaw/mtconnect (source: MTConnect-Agent)
-C++ MTConnect agent (MTConnect schema 2.4, SHDR 2.0). Base `ubuntu:24.04` + PPA builds; compiled deps via repo's CMake/conan flow (boost, libxml2/2.11.7, openssl 3.0.x, pthread). libxml2 pin flagged (see risk table #5). Image tag is `:latest` — tag each release (e.g., `:1.6.0`) so a deployed CVE can be traced to source.
+C++ MTConnect agent (MTConnect schema 2.4, SHDR 2.0). Base `ubuntu:24.04` + PPA builds; compiled deps via repo's CMake/conan flow (boost, libxml2/2.11.7, openssl 3.0.x, pthread). libxml2 pin flagged (see risk table #5). Compose pins `:2.8` (the minor follows upstream cppagent, whose minor releases can need `agent.cfg` changes, so there is no major tag); each release is also tagged `W.X.Y.Z`.
 
 ### 3.3 hemsaw/mosquitto (source: mosquitto)
 Thin wrapper on `eclipse-mosquitto:openssl` upstream; adds passwd entries from build secrets. MQTT ports 1883 (plain) and 8883 (TLS) exposed on the host. Auth via `mosquitto_passwd`; rotate passwords on any image rebuild. Upstream `eclipse-mosquitto` receives regular security patches — rebuild/redeploy on advisory.
@@ -76,7 +76,7 @@ Python 3.11-slim, inline pip install (unpinned): xmltodict, requests, pydantic, 
 - mongo-cxx-driver/3.8.1 in ODS supports server 8.0; verify end-to-end after upgrade.
 
 ### 3.7 watchtower
-`nickfedor/watchtower:1.24.3`, the maintained fork of the archived `containrrr/watchtower`. It negotiates the Docker API version, so it runs on Docker 29 (minimum API 1.44), which rejects the old image's fixed API 1.25, and on older Docker. Runs with host `docker.sock` (root-equivalent); schedules 03:00 with cleanup/rolling-restart; enabled for app containers, disabled for mongodb. Bump the pinned tag when updating it (see Finding #2).
+`nickfedor/watchtower:1.24.3`, the maintained fork of the archived `containrrr/watchtower`. It negotiates the Docker API version, so it runs on Docker 29 (minimum API 1.44), which rejects the old image's fixed API 1.25, and on older Docker. Runs with host `docker.sock` (root-equivalent); checks at startup (`WATCHTOWER_UPDATE_ON_START`, for machines powered off overnight) and daily at 03:00 local time (`/etc/localtime` mounted) with cleanup/rolling-restart; updates each container only within its pinned tag (see the comment at the top of `docker-compose.yml`); enabled for app containers, disabled for mongodb. Bump the pinned tag when updating it (see Finding #2).
 
 ### 3.8 ipc-dashboard (host systemd service, not containerized)
 Python/FastAPI host process deployed as a Nuitka binary from HEM-Inc/ipc-dashboard.
@@ -113,7 +113,7 @@ Notable: `standard-imghdr` is a Python 3.13-compat shim (imghdr was removed from
 **Done:** compose uses `nickfedor/watchtower:1.24.3`. The old image had also stopped working on Docker 29: it uses API 1.25, below Docker 29's minimum of 1.44, so it restarted in a loop.
 
 ### Finding #3 (WATCH) — Unpinned Python deps and `:latest` images
-devctl and SSC backend install unpinned dependencies at build time; all five HEMsaw images are `:latest`. For a reliable birth certificate you want to know *exactly* what shipped.
+devctl and SSC backend install unpinned dependencies at build time; the five HEMsaw images were `:latest` until compose pinned them to `X.Y` tags (`X` for the adapter). For a reliable birth certificate you want to know *exactly* what shipped.
 **Fix:** add pinned/locked requirements (or `uv`/pip-tools lockfiles) for devctl and SSC backend; tag images per release (`hemsaw/ods:1.6.0`) alongside `:latest`; record `docker inspect` image digests per deployed release in this file (Section 5).
 
 ### Finding #4 (WATCH) — C++ library pins need bumps
@@ -136,6 +136,6 @@ Record the actual deployed state at each release so CVEs can be traced:
 
 - After any dependency bump, update the relevant component section and the risk register.
 - Rebuilds of `hemsaw/*` images: re-run Docker Scout (or `trivy image`) and note fixable CVEs in Section 5.
-- `docker compose pull` + `watchtower` will silently move `:latest` tags — record digests at deployment, not just tags.
+- `docker compose pull` + `watchtower` move the pinned `X.Y`/`X` tags to new patch releases without notice — record digests at deployment, not just tags.
 - Recheck EOL statuses quarterly: MongoDB (endoflife.date/mongodb), Ubuntu 24.04 (EOL 2029), Python 3.11 (EOL Oct 2027), Mosquitto, eclipse-mosquitto:openssl tag.
 - Sources for component repos: github.com/HEM-Inc/{MTConnect-SmartAdapter, MTConnect (agent), mosquitto, ODS, mongodb, SmartSawConnect (devctl, SSC backend), ipc-dashboard}.
