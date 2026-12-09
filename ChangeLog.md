@@ -30,6 +30,8 @@ For build level release notes see https://github.com/mtconnect/cppagent/
 
 - Reverted the MTConnect schema from 2.8 to 2.7 in `agent.cfg` and all device XML config files. MTConnect has published 2.8 only as JSON schema; `MTConnectDevices_2.8.xsd` does not exist (404), so the 2.8 `schemaLocation` could not be validated.
 - Adapter AFGs now send `* mtconnectVersion: 2.7` (was 2.3) to match the agent schema.
+- HEMSaw images are pinned instead of `:latest`: `smartsaw-adapter:2`, `mtconnect:2.8`, `mosquitto:2.1`, `ods:1.2`, `devctl:1.2`. Watchtower now updates a saw only within the pinned tag, so it takes patch releases automatically, and a new minor (a new major for the adapter) reaches a saw only through `ssUpgrade`, which also copies the configs that version needs. Before, Watchtower moved every saw to each image's newest `:latest`, still running the configs from its last `ssUpgrade`, in combinations of versions that had not been tested together.
+- Watchtower also checks for updates when it starts (`WATCHTOWER_UPDATE_ON_START=true`). Machines that are powered off every night were never on at 03:00, so they never received updates.
 
 ### Fixed
 
@@ -41,6 +43,7 @@ For build level release notes see https://github.com/mtconnect/cppagent/
 - IPC dashboard `deployment_path` defaults to `..` (the install directory, resolved from the dashboard's working directory) instead of `~/MTConnect-SmartSaw`. Machines cloned anywhere else, such as `~/mtconnect`, failed at startup with `Deployment path not configured in config` after a dashboard update.
 - `ssUpgrade.sh -a`, `-j`, `-d` and `-c` now update the component that uses the file (adapter for `-a`/`-j`, agent for `-d`, devctl for `-c`). They only recorded the file name in `env.sh`, so without `-A` the script restarted every container and copied nothing. This is what the IPC dashboard's Restart System runs when files are selected.
 - Watchtower uses `nickfedor/watchtower:1.24.3`, the maintained fork of `containrrr/watchtower`. `containrrr/watchtower` is no longer maintained and always uses Docker API 1.25, which Docker 29 rejects (`client version 1.25 is too old. Minimum supported API version is 1.44`), so watchtower restarted in a loop and no nightly image updates ran. The fork negotiates the API version with each machine's Docker, so it works on both older and newer Docker. The `WATCHTOWER_*` settings and `com.centurylinklabs.watchtower.enable` labels are unchanged.
+- Watchtower's 03:00 schedule runs at 03:00 local time. The compose mounted `/etc/timezone`, which watchtower does not read, so the schedule ran at 03:00 UTC (10–11 PM Eastern, 7–8 PM Pacific), during second shift at some shops. It now mounts `/etc/localtime`.
 - `ssUpgrade.sh -b` and `-B` now update the MQTT broker. `-B` only set `Use_MQTT_Bridge="false"` in `env.sh`; without `-A` the deployed `mosquitto.conf` kept the bridge connection, so the bridge stayed on. `-B` now redeploys the standard `mosquitto.conf`, and `-b` the bridge config.
 
 # [Released]
