@@ -136,6 +136,14 @@ services:
     # Maintained fork of containrrr/watchtower; negotiates the Docker API version
     image: nickfedor/watchtower:1.24.3
     restart: unless-stopped
+    # Start after the containers it watches, so the update-on-start check finds them.
+    # Watchtower has no enable label, so this does not affect the rolling-restart check.
+    depends_on:
+      - mtc_adapter
+      - mtc_agent
+      - mosquitto
+      - ods
+      - devctl
     logging:
       driver: "json-file"
       options:
@@ -152,6 +160,11 @@ services:
       - WATCHTOWER_REMOVE_VOLUMES=true
       - WATCHTOWER_INCLUDE_RESTARTING=true
       - WATCHTOWER_ROLLING_RESTART=true
+      # Rolling restarts refuse to run when watched containers have depends_on, and
+      # watchtower exits and disables its own restart policy. Ignore compose depends_on
+      # here; compose still uses it for start order, and the agent and devctl reconnect
+      # to the adapter and mosquitto after Watchtower restarts them on their own.
+      - WATCHTOWER_USE_COMPOSE_DEPENDS_ON=false
       # Machines that are powered off overnight miss the 03:00 run, so also check at boot.
       - WATCHTOWER_UPDATE_ON_START=true
       - WATCHTOWER_SCHEDULE=0 0 3 * * *
