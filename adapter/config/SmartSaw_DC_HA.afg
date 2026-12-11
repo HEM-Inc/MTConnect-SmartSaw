@@ -1,6 +1,20 @@
-﻿protocol: CIP
+﻿// =============================================================================================
+// SmartSaw_DC_HA.afg: general PLC tag mapping for DC_HA saws, Omron NJ/NX over CIP
+// Not machine specific. Model and machine specifications belong in the agent device XML,
+// chosen separately at install with -d.
+// Installed by ssInstall.sh / ssUpgrade.sh with -a SmartSaw_DC_HA.afg.
+// Revision: 2026-12-11
+//
+// Settings not listed here use the adapter defaults (see MTConnect-SmartAdapter
+// docs/AFG_Reference/afg_guide.md, section 3).
+// Check the file without a PLC or agent:   adapter -dump-config SmartSaw_DC_HA.afg
+// Header values (name: value) cannot contain - / or :
+// =============================================================================================
+
+protocol: CIP
 platform: Sysmac // Backward compatibility for pre-1.7.0 adapter
 log_severity_level: info
+vendor: omron                      // Go adapter 2.x: warn if the PLC is not Omron; 1.x ignores it
 plc_host: 10.0.0.2
 server_host: 0.0.0.0
 server_port: 7878
