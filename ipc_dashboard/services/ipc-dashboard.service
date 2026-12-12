@@ -10,6 +10,11 @@ Group=hemsaw
 WorkingDirectory=IPCDB_WORKING_DIR
 ExecStart=IPC_BINARY
  
+# Agent Chat key storage. dashService.sh keeps these two lines only when
+# the credential exists; otherwise it removes them.
+LoadCredentialEncrypted=ipc-dashboard-ai:IPC_AI_CREDENTIAL
+Environment=IPC_DASHBOARD_AI_PROTECTION=IPC_AI_PROTECTION
+ 
 Restart=always
 RestartSec=5
 StartLimitInterval=60

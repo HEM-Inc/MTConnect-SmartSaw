@@ -26,6 +26,14 @@ For build level release notes see https://github.com/mtconnect/cppagent/
 
 ## [Unreleased]
 
+### Added
+
+- `dashService.sh -I`/`-U` prepares the IPC Dashboard's Agent Chat (bring-your-own AI key):
+  - Adds the service user to the `adm` group, so the dashboard can read the journal and `/var/log` without sudo. It applies at the next dashboard restart.
+  - Creates the key-storage credential `/etc/credstore.encrypted/ipc-dashboard-ai.cred` (32 random bytes encrypted by `systemd-creds`; directory `0700`, file `0600`, root) and loads it into the service with `LoadCredentialEncrypted=` plus `Environment=IPC_DASHBOARD_AI_PROTECTION=tpm+disk|disk`. The dashboard encrypts the customer's AI key with it, so the key never leaves the IPC except in requests to the chosen provider. With a working TPM 2.0 the credential needs both this disk's host key and the TPM; otherwise the host key alone. Where the IPC has a TPM but `systemd-creds has-tpm2` says `partial`, the TSS2 libraries (`libtss2-esys-3.0.2-0t64`, `libtss2-rc0t64`, `libtss2-mu-4.0.1-0t64`, or `tpm2-tools` as a fallback) are installed first.
+  - An existing credential is never replaced, since that would orphan the saved key. `--reset-ai-credential` replaces it; the AI key must then be entered again. A BIOS reset or firmware update can clear a firmware TPM; the dashboard then asks for the key again, and `dashService.sh` installs the unit without the credential (systemd would refuse to start it) and says to reset it.
+  - Ubuntu 22.04 (systemd 249, no `systemd-creds`): prints `AI assistant key storage needs Ubuntu 24.04; the assistant stays off on this IPC.` and installs the unit without the credential lines.
+
 ### Changed
 
 - Reverted the MTConnect schema from 2.8 to 2.7 in `agent.cfg` and all device XML config files. MTConnect has published 2.8 only as JSON schema; `MTConnectDevices_2.8.xsd` does not exist (404), so the 2.8 `schemaLocation` could not be validated.
@@ -36,6 +44,7 @@ For build level release notes see https://github.com/mtconnect/cppagent/
 
 ### Fixed
 
+- `dashService.sh`: the docker group check no longer reads the output of `id -nG` through a pipe into `grep -q`, which under `set -o pipefail` could report a failure when `grep` exited early.
 - `discrete="FALSE"` on `saw_maintenance_list` changed to `discrete="false"` in all device XMLs (invalid xs:boolean).
 - `SmartSaw_DC22A-SCT.xml`: corrected the `xmlns:xsi` namespace (`http:://` typo).
 - All 23 device XMLs now validate against `MTConnectDevices_2.7_1.0.xsd`.
