@@ -16,12 +16,17 @@ SUDOERS_FILE="/etc/sudoers.d/ipc-dashboard-update"
 
 # Agent Chat key storage. The dashboard encrypts the customer's AI key with
 # a 32-byte data key that systemd decrypts and hands to the service as the
-# credential below ($CREDENTIALS_DIRECTORY/ipc-dashboard-ai).
+# credential below, decrypted at each start by ${AI_HELPER} into
+# /run/ipc-dashboard/ai.key.
 AI_CRED_NAME="ipc-dashboard-ai"
 AI_CRED_DIR="/etc/credstore.encrypted"
 AI_CRED_FILE="${AI_CRED_DIR}/${AI_CRED_NAME}.cred"
 # Records which protection the credential was created with (tpm+disk|disk).
 AI_PROTECTION_FILE="${AI_CRED_DIR}/${AI_CRED_NAME}.protection"
+# Root helper the unit runs before the dashboard (ExecStartPre=-+): decrypts
+# the credential to /run/ipc-dashboard/ai.key, or writes ai.error.
+AI_HELPER_DIR="/usr/local/lib/ipc-dashboard"
+AI_HELPER="${AI_HELPER_DIR}/ai-credential.sh"
 # TSS2 libraries systemd-creds loads to use the TPM (Ubuntu 24.04 names).
 TPM_LIB_PACKAGES=(libtss2-esys-3.0.2-0t64 libtss2-rc0t64 libtss2-mu-4.0.1-0t64)
 
@@ -466,15 +471,16 @@ setup_ai_credential() {
     if [[ -f "$AI_CRED_FILE" && "$RESET_AI_CREDENTIAL" -ne 1 ]]; then
 
         # Check it still decrypts: after a BIOS reset or firmware
-        # update a firmware TPM can be cleared, and systemd would
-        # then refuse to start the unit that loads it.
+        # update a firmware TPM can be cleared. The dashboard still
+        # starts (the helper's failure is ignored); Agent Chat
+        # reports the problem.
         if ! systemd-creds decrypt --name="$AI_CRED_NAME" "$AI_CRED_FILE" - > /dev/null 2>&1; then
             echo "WARNING: The AI key-storage credential can no longer be decrypted"
             echo "  (the TPM may have been cleared by a BIOS reset or firmware update)."
-            echo "  The dashboard will start without it. To create a new one, run:"
+            echo "  The dashboard still starts; Agent Chat will ask for the key again."
+            echo "  To create a new credential, run:"
             echo "    sudo ./dashService.sh -U --reset-ai-credential"
             echo "  then enter the AI key again in the dashboard."
-            return 0
         fi
 
         protection="$(cat "$AI_PROTECTION_FILE" 2>/dev/null)"
@@ -542,11 +548,54 @@ setup_ai_credential() {
 
 
 ############################################################
+# Install the Agent Chat credential helper
+#
+# ${AI_HELPER}, 0755 root, from ipc_dashboard/services/
+# ai-credential.sh with the service user and credential path
+# filled in. The unit runs it as root before each start.
+############################################################
+
+install_ai_helper() {
+
+    local template="$1"
+    local service_user="$2"
+    local temp_helper
+
+    if [[ ! -f "$template" ]]; then
+        echo "ERROR: AI credential helper not found:"
+        echo "  $template"
+        return 1
+    fi
+
+    if ! install -d -m 0755 -o root -g root "$AI_HELPER_DIR"; then
+        echo "ERROR: Failed to create ${AI_HELPER_DIR}."
+        return 1
+    fi
+
+    temp_helper="$(mktemp "${AI_HELPER_DIR}/.ai-credential.XXXXXX")"
+
+    if ! sed \
+        -e "s|IPC_SERVICE_USER|${service_user}|g" \
+        -e "s|IPC_AI_CREDENTIAL|${AI_CRED_FILE}|g" \
+        "$template" > "$temp_helper" \
+        || ! chown root:root "$temp_helper" \
+        || ! chmod 0755 "$temp_helper" \
+        || ! mv -f "$temp_helper" "$AI_HELPER"; then
+        echo "ERROR: Failed to install ${AI_HELPER}."
+        rm -f "$temp_helper"
+        return 1
+    fi
+
+    return 0
+}
+
+
+############################################################
 # Generate the systemd unit from its template
 #
-# The two Agent Chat lines are kept only when ai_protection
-# is set: systemd fails a unit whose LoadCredentialEncrypted=
-# file is missing or can't be decrypted.
+# The Agent Chat lines (ExecStartPre helper and protection)
+# are kept only when ai_protection is set, i.e. when the
+# credential exists.
 ############################################################
 
 generate_unit_file() {
@@ -560,12 +609,12 @@ generate_unit_file() {
 
     if [[ -n "$ai_protection" ]]; then
         ai_args=(
-            -e "s|IPC_AI_CREDENTIAL|${AI_CRED_FILE}|g"
+            -e "s|IPC_AI_HELPER|${AI_HELPER}|g"
             -e "s|IPC_AI_PROTECTION|${ai_protection}|g"
         )
     else
         ai_args=(
-            -e "/IPC_AI_CREDENTIAL/d"
+            -e "/IPC_AI_HELPER/d"
             -e "/IPC_AI_PROTECTION/d"
         )
     fi
@@ -647,6 +696,11 @@ install_service() {
     ensure_tpm_libraries
 
     if ! setup_ai_credential; then
+        return 1
+    fi
+
+    if [[ -n "$AI_PROTECTION" ]] \
+        && ! install_ai_helper "${ipc_dir}/services/ai-credential.sh" "$service_user"; then
         return 1
     fi
 

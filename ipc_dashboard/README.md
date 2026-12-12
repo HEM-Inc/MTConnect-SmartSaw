@@ -95,7 +95,7 @@ This will:
 3. Set ownership on `ipc_dashboard/bin/` so the backend can self-update
 4. Configure a restricted, passwordless `sudo systemctl restart ipc-dashboard.service` rule for the backend
 5. Add the service user to the `adm` group, so the dashboard can read the journal and `/var/log` without sudo (applies at the next dashboard restart)
-6. Create the Agent Chat key-storage credential if it doesn't exist yet, first installing the TPM libraries where the IPC has a TPM (see [Agent Chat key storage](#agent-chat-key-storage))
+6. Create the Agent Chat key-storage credential if it doesn't exist yet (first installing the TPM libraries where the IPC has a TPM) and install the root helper that decrypts it at each start (see [Agent Chat key storage](#agent-chat-key-storage))
 7. Generate and install `ipc-dashboard.service` to `/etc/systemd/system/`, then enable and start it
 
 ### Verify
@@ -142,14 +142,15 @@ The generated service (`/etc/systemd/system/ipc-dashboard.service`) runs:
 - **ExecStart**: `ipc_dashboard/bin/ipc-dashboard` (the downloaded binary)
 - **Restart**: Always, with 5-second backoff
 - **Logs**: Written to journald (`journalctl -u ipc-dashboard -f`)
+- **Runtime directory**: `/run/ipc-dashboard` (`RuntimeDirectory=ipc-dashboard`, mode `0700`, owned by the service user, removed when the service stops)
 - **Agent Chat credential**: only when the credential exists, two more lines:
 
   ```ini
-  LoadCredentialEncrypted=ipc-dashboard-ai:/etc/credstore.encrypted/ipc-dashboard-ai.cred
+  ExecStartPre=-+/usr/local/lib/ipc-dashboard/ai-credential.sh
   Environment=IPC_DASHBOARD_AI_PROTECTION=tpm+disk
   ```
 
-  (`disk` instead of `tpm+disk` on an IPC without a working TPM). systemd refuses to start a unit whose `LoadCredentialEncrypted=` file is missing or can't be decrypted, so `dashService.sh` leaves both lines out in that case and the dashboard starts with Agent Chat unavailable.
+  (`disk` instead of `tpm+disk` on an IPC without a working TPM). `+` runs the helper as root; `-` means its failure never stops the dashboard from starting. Without a credential both lines are left out and Agent Chat is unavailable.
 
 ---
 
@@ -160,12 +161,13 @@ Agent Chat uses the customer's own AI provider key. The dashboard stores that ke
 | What | Where | Notes |
 |---|---|---|
 | Credential: 32 random bytes, encrypted by `systemd-creds` | `/etc/credstore.encrypted/ipc-dashboard-ai.cred` | Directory `0700 root`, file `0600 root`. Created once; never replaced on later runs. |
+| Decrypt helper, run as root before each start | `/usr/local/lib/ipc-dashboard/ai-credential.sh` (`0755 root`) | Installed from `ipc_dashboard/services/ai-credential.sh` with the service user and credential path filled in. Writes `/run/ipc-dashboard/ai.key` (the data key, owned by the service user, `0400`), or on failure removes it and writes `/run/ipc-dashboard/ai.error` containing `decrypt-failed`. Always exits 0. |
 | Protection used (`tpm+disk` or `disk`) | `/etc/credstore.encrypted/ipc-dashboard-ai.protection` | Passed to the dashboard as `IPC_DASHBOARD_AI_PROTECTION`; the settings pop-up shows it. |
 | TPM libraries (only where `/dev/tpmrm0` exists and `systemd-creds has-tpm2` says `partial`) | `libtss2-esys-3.0.2-0t64`, `libtss2-rc0t64`, `libtss2-mu-4.0.1-0t64` via `apt-get` | The libraries systemd loads for the TPM. If those Ubuntu 24.04 names aren't available, `tpm2-tools` is installed instead, which pulls in the same libraries. |
 
-- **Protection.** With a working TPM 2.0 the credential is sealed with this IPC's host key *and* its TPM (`--with-key=host+tpm2`, shown as `tpm+disk`). Without one it is sealed with the host key alone (`/var/lib/systemd/credential.secret`, readable only by root; shown as `disk`). Either way the data key is never written to disk in plain text and can't be decrypted on another machine, and the AI key it protects never leaves the IPC except in requests to the provider the customer chose. The service gets the plain data key at start in `$CREDENTIALS_DIRECTORY/ipc-dashboard-ai`.
+- **Protection.** With a working TPM 2.0 the credential is sealed with this IPC's host key *and* its TPM (`--with-key=host+tpm2`, shown as `tpm+disk`). Without one it is sealed with the host key alone (`/var/lib/systemd/credential.secret`, readable only by root; shown as `disk`). Either way the data key is never written to disk in plain text and can't be decrypted on another machine, and the AI key it protects never leaves the IPC except in requests to the provider the customer chose. At each start the helper decrypts it into `/run/ipc-dashboard/ai.key` (memory-backed `tmpfs`, readable only by the service user, deleted when the service stops).
 - **Ubuntu 22.04.** `systemd-creds` needs systemd 250; Ubuntu 22.04 has 249. There `dashService.sh` prints `AI assistant key storage needs Ubuntu 24.04; the assistant stays off on this IPC.` and the unit is installed without the credential lines.
-- **BIOS reset or firmware update.** On IPCs with a firmware TPM (Intel PTT, AMD fTPM), a BIOS reset or a BIOS/firmware update can clear the TPM. The credential then can't be decrypted and the stored AI key is lost: the dashboard asks for the key again. When `dashService.sh` finds a credential that no longer decrypts, it leaves it in place, installs the unit without it so the dashboard still starts, and says to reset it.
+- **BIOS reset or firmware update.** On IPCs with a firmware TPM (Intel PTT, AMD fTPM), a BIOS reset or a BIOS/firmware update can clear the TPM. The credential then can't be decrypted and the stored AI key is lost: the helper writes `ai.error` instead of `ai.key`, the rest of the dashboard runs normally, and Agent Chat asks for the key again. `dashService.sh` also warns when it finds a credential that no longer decrypts, and says to reset it.
 - **Reset.** To create a new credential, for example after the TPM was cleared:
 
   ```bash
@@ -321,7 +323,11 @@ These paths are read by the dashboard backend and exposed through the `/api/cert
   - Verify Docker is running: `sudo docker ps`
 
 - **Agent Chat says the stored AI key can no longer be read**
+  - Check: `sudo cat /run/ipc-dashboard/ai.error` prints `decrypt-failed`, and `sudo journalctl -u ipc-dashboard -n 50` shows `ai-credential: ... could not be decrypted`
   - The TPM was probably cleared (BIOS reset or firmware update). Run `sudo ./dashService.sh -U --reset-ai-credential`, then enter the key again
+
+- **Agent Chat is unavailable and there is no `/run/ipc-dashboard/ai.key` or `ai.error`**
+  - Check the unit has the `ExecStartPre=-+/usr/local/lib/ipc-dashboard/ai-credential.sh` line (`systemctl cat ipc-dashboard`). If not, the credential doesn't exist yet or the IPC runs Ubuntu 22.04; run `sudo ./dashService.sh -U`
 
 - **Agent Chat can't read the journal or `/var/log`**
   - Check `id hemsaw` lists `adm`; `dashService.sh -I`/`-U` adds it. Restart the dashboard afterwards (`sudo ./dashService.sh -R`)

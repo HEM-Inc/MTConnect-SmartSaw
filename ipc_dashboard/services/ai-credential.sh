@@ -1,0 +1,66 @@
+#!/bin/bash
+
+############################################################
+# IPC Dashboard: decrypt the Agent Chat key-storage credential
+#
+# Installed by dashService.sh as
+# /usr/local/lib/ipc-dashboard/ai-credential.sh (0755 root),
+# with the service user and credential path filled in.
+# ipc-dashboard.service runs it as root before the dashboard
+# starts (ExecStartPre=-+...).
+#
+# Success: /run/ipc-dashboard/ai.key, the 32-byte data key,
+#          owned by the service user, mode 0400.
+# Failure: no ai.key, and /run/ipc-dashboard/ai.error (0444)
+#          containing "decrypt-failed", e.g. after a BIOS
+#          reset or firmware update cleared the TPM.
+#
+# Always exits 0: the dashboard must start either way; only
+# Agent Chat reports the problem.
+############################################################
+
+SERVICE_USER="IPC_SERVICE_USER"
+CRED_NAME="ipc-dashboard-ai"
+CRED_FILE="IPC_AI_CREDENTIAL"
+KEY_SIZE=32
+
+# systemd sets RUNTIME_DIRECTORY from RuntimeDirectory=ipc-dashboard.
+RUN_DIR="${RUNTIME_DIRECTORY:-/run/ipc-dashboard}"
+KEY_FILE="${RUN_DIR}/ai.key"
+ERROR_FILE="${RUN_DIR}/ai.error"
+
+umask 077
+
+report_failure() {
+
+    local temp_error
+
+    rm -f "$KEY_FILE"
+
+    temp_error="$(mktemp "${RUN_DIR}/.ai.error.XXXXXX")" || exit 0
+    printf '%s' "decrypt-failed" > "$temp_error"
+    chmod 0444 "$temp_error"
+    mv -f "$temp_error" "$ERROR_FILE"
+
+    echo "ai-credential: ${CRED_FILE} could not be decrypted; Agent Chat needs its key entered again." >&2
+    exit 0
+}
+
+if [[ ! -d "$RUN_DIR" ]]; then
+    install -d -m 0700 -o "$SERVICE_USER" "$RUN_DIR" || exit 0
+fi
+
+rm -f "$ERROR_FILE"
+
+temp_key="$(mktemp "${RUN_DIR}/.ai.key.XXXXXX")" || report_failure
+
+if systemd-creds decrypt --name="$CRED_NAME" "$CRED_FILE" - > "$temp_key" 2> /dev/null \
+    && [[ "$(stat -c %s "$temp_key")" -eq "$KEY_SIZE" ]] \
+    && chown "$SERVICE_USER" "$temp_key" \
+    && chmod 0400 "$temp_key" \
+    && mv -f "$temp_key" "$KEY_FILE"; then
+    exit 0
+fi
+
+rm -f "$temp_key"
+report_failure

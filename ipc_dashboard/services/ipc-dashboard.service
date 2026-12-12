@@ -10,9 +10,15 @@ Group=hemsaw
 WorkingDirectory=IPCDB_WORKING_DIR
 ExecStart=IPC_BINARY
  
+# /run/ipc-dashboard, owned by the service user, removed when it stops.
+RuntimeDirectory=ipc-dashboard
+RuntimeDirectoryMode=0700
+ 
 # Agent Chat key storage. dashService.sh keeps these two lines only when
-# the credential exists; otherwise it removes them.
-LoadCredentialEncrypted=ipc-dashboard-ai:IPC_AI_CREDENTIAL
+# the credential exists; otherwise it removes them. The helper runs as
+# root (+) and its failure is ignored (-): it writes ai.key or ai.error
+# to /run/ipc-dashboard, and the dashboard starts either way.
+ExecStartPre=-+IPC_AI_HELPER
 Environment=IPC_DASHBOARD_AI_PROTECTION=IPC_AI_PROTECTION
  
 Restart=always
