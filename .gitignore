@@ -247,3 +247,13 @@ pyrightconfig.json
 
 # IPC Dashboard binary, downloaded by dashService.sh
 ipc_dashboard/bin/
+
+# IPC Dashboard state, written on the IPC at run time (accounts, audit log,
+# the sealed AI key and settings, saved logs, reminders, deleted files)
+ipc_dashboard/users.json
+ipc_dashboard/.env
+ipc_dashboard/audit/
+ipc_dashboard/assistant/
+ipc_dashboard/logs-before-update/
+ipc_dashboard/log_levels_raised.json
+ipc_dashboard/trash/
