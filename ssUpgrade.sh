@@ -25,7 +25,7 @@ Help(){
     echo "                  -A and -u keep a bridge that is already running; only -B turns it off"
     echo "-R                With the bridge: also replace certificates in /etc/mqtt/certs that were changed"
     echo "                  on this IPC with the repo's (files only on the IPC are always kept)"
-    echo "-i               ReInit the MongoDB parts and job databases"
+    echo "-i                ReInit the MongoDB parts and job databases"
     echo "-m                Update the MongoDB database with default materials"
     echo "-h                Print this Help."
     echo ""
