@@ -104,7 +104,9 @@ dir_needs_update() {
 ensure_venv() {
     if [ ! -x /etc/mongodb/venv/bin/python ]; then
         if ! dpkg -s python3-venv python3-pip >/dev/null 2>&1; then
-            apt-get update && apt-get install -y python3-venv python3-pip || { echo "ERROR: Failed to install python3-venv/python3-pip"; return 1; }
+            if ! { apt-get update && apt-get install -y python3-venv python3-pip; }; then
+                echo "ERROR: Failed to install python3-venv/python3-pip"; return 1
+            fi
         fi
         python3 -m venv /etc/mongodb/venv || { echo "ERROR: Failed to create venv at /etc/mongodb/venv"; return 1; }
     fi
@@ -288,4 +290,76 @@ update_remote_clientid() {
     cp "$CONFIG_FILE" "${CONFIG_FILE}.bak"
     mv "${CONFIG_FILE}.tmp" "$CONFIG_FILE"
     echo "Updated mosquitto config file successfully."
+}
+
+
+# Save NAME="VALUE" in the env.sh file at $1, replacing its export line or
+# appending one. Does nothing if the file does not exist.
+save_env_setting() {
+    local env_file="$1" name="$2" value="$3"
+    [[ -f "$env_file" ]] || return 0
+    if grep -q "^export $name=" "$env_file"; then
+        sed -i "s|^export $name=.*|export $name=\"$value\"|" "$env_file"
+    else
+        echo "export $name=\"$value\"" >> "$env_file"
+    fi
+}
+
+
+# Return 0 if the Mosquitto config at $1 (default: the live one) has an
+# active (uncommented) bridge "connection" line.
+mqtt_conf_is_bridge() {
+    local conf="${1:-/etc/mqtt/config/mosquitto.conf}"
+    [[ -f "$conf" ]] && grep -qE '^[[:space:]]*connection[[:space:]]+[^[:space:]#]' "$conf"
+}
+
+
+# Bring the MQTT bridge certificates in $2 up to date with the repo's in $1
+# without losing the IPC's own certificates:
+#   - a file that is only on the IPC is left alone;
+#   - a repo file missing on the IPC is copied;
+#   - a file that differs is replaced only if the IPC still has the copy this
+#     function installed last time (so certificates HEM changes in the repo
+#     still arrive), or if $4 is "true" (ssUpgrade -R). Otherwise the IPC's
+#     copy is kept and reported.
+# $3 records the sha256 of each file as last copied from the repo, in
+# sha256sum format. Keep it outside $2, which is mounted into the container.
+sync_certs() {
+    local src="$1" dest="$2" record="$3" force="${4:-false}"
+    local f name src_sum dest_sum rec_sum new_record
+
+    mkdir -p "$dest"
+    new_record="$(mktemp "${record}.XXXXXX")" || return 1
+
+    for f in "$src"/*; do
+        [[ -f "$f" ]] || continue
+        name="${f##*/}"
+        src_sum="$(sha256sum < "$f" | cut -d' ' -f1)"
+        rec_sum=""
+        if [[ -f "$record" ]]; then
+            rec_sum="$(awk -v n="$name" '$2 == n { print $1; exit }' "$record")"
+        fi
+
+        if [[ ! -f "$dest/$name" ]]; then
+            echo "Adding MQTT certificate $name"
+            cp "$f" "$dest/$name" || { rm -f "$new_record"; return 1; }
+            echo "$src_sum  $name" >> "$new_record"
+            continue
+        fi
+
+        dest_sum="$(sha256sum < "$dest/$name" | cut -d' ' -f1)"
+        if [[ "$dest_sum" == "$src_sum" ]]; then
+            echo "$src_sum  $name" >> "$new_record"
+        elif [[ "$force" == true ]] || [[ -n "$rec_sum" && "$dest_sum" == "$rec_sum" ]]; then
+            echo "Updating MQTT certificate $name"
+            cp "$f" "$dest/$name" || { rm -f "$new_record"; return 1; }
+            echo "$src_sum  $name" >> "$new_record"
+        else
+            echo "Keeping $dest/$name: it differs from the repo's and was changed on this IPC."
+            echo "  To replace it with mqtt/certs/$name, run ssUpgrade.sh again with -R as well."
+            [[ -n "$rec_sum" ]] && echo "$rec_sum  $name" >> "$new_record"
+        fi
+    done
+
+    mv "$new_record" "$record"
 }

@@ -11,7 +11,7 @@ Help(){
     echo "This function updates HEMSaw MTConnect-SmartAdapter, ODS, Devctl, MTconnect Agent and MQTT."
     echo "Any associated device files for MTConnect and Adapter files are updated as per this repo."
     echo
-    echo "Syntax: ssUpgrade.sh [-A|-a File_Name|-j File_Name|-d File_Name|-c File_Name|-u Serial_number|-b|-B|-i|-m|-h]"
+    echo "Syntax: ssUpgrade.sh [-A|-a File_Name|-j File_Name|-d File_Name|-c File_Name|-u Serial_number|-b|-B|-R|-i|-m|-h]"
     echo "options:"
     echo "-A                Update the MTConnect Agent, HEMsaw adapter, ODS, MQTT, Devctl and Mongodb application"
     echo "-a File_Name      Declare the afg file name and update the adapter; Defaults to - SmartSaw_DC_HA.afg"
@@ -22,7 +22,10 @@ Help(){
     echo "                  Triggers a full update so the serial number propagates to all configs"
     echo "-b                Enable MQTT bridge mode and update the broker; persists ON in env.sh"
     echo "-B                Disable MQTT bridge mode and update the broker (standard config); persists OFF in env.sh"
-    echo "-i                ReInit the MongoDB parts and job databases"
+    echo "                  -A and -u keep a bridge that is already running; only -B turns it off"
+    echo "-R                With the bridge: also replace certificates in /etc/mqtt/certs that were changed"
+    echo "                  on this IPC with the repo's (files only on the IPC are always kept)"
+    echo "-i               ReInit the MongoDB parts and job databases"
     echo "-m                Update the MongoDB database with default materials"
     echo "-h                Print this Help."
     echo ""
@@ -102,8 +105,8 @@ Update_Adapter(){
         mkdir -p /etc/adapter/config/
         mkdir -p /etc/adapter/data/
         mkdir -p /etc/adapter/log
-        cp -p ./adapter/config/$Afg_File /etc/adapter/config/
-        cp -p ./adapter/data/$Json_File /etc/adapter/data/
+        cp -p "./adapter/config/$Afg_File" /etc/adapter/config/
+        cp -p "./adapter/data/$Json_File" /etc/adapter/data/
     fi
     chown -R 1100:1100 /etc/adapter/
 }
@@ -140,7 +143,7 @@ Update_Agent(){
             echo "Updating MTConnect ruby scripts..."
             rm -rf /etc/mtconnect/data/ruby
             mkdir -p /etc/mtconnect/data/ruby
-            cp -r ./agent/data/ruby/. /etc/mtconnect/data/ruby/
+            cp -R ./agent/data/ruby/. /etc/mtconnect/data/ruby/
         else
             echo "MTConnect ruby scripts already up to date"
         fi
@@ -154,7 +157,7 @@ Update_Agent(){
         update_agent_cfg
         cp -p ./agent/config/devices/"$Device_File" /etc/mtconnect/config/
         sed -i "s|<Device[[:space:]].*id=\"saw\".*|        <Device id=\"saw\" uuid=\"HEMSaw-$Serial_Number\" name=\"Saw\">|" /etc/mtconnect/config/"$Device_File"
-        cp -r ./agent/data/ruby/. /etc/mtconnect/data/ruby/
+        cp -R ./agent/data/ruby/. /etc/mtconnect/data/ruby/
     fi
 
     chown -R 1000:1000 /etc/mtconnect/
@@ -167,14 +170,12 @@ Update_MQTT_Broker(){
         if [[ -d /etc/mqtt/config/ ]]; then
             echo "Checking MQTT bridge files..."
 
-            # Check if mosquitto.conf needs updating
-            if files_differ "./mqtt/config/mosq_bridge.conf" "/etc/mqtt/config/mosquitto.conf"; then
-                echo "Updating MQTT bridge configuration..."
-                cp -p ./mqtt/config/mosq_bridge.conf /etc/mqtt/config/mosquitto.conf
-                update_remote_clientid
-            else
-                echo "MQTT bridge configuration already up to date"
-            fi
+            # Always rewrite mosquitto.conf: the live copy carries client IDs built
+            # from the serial number, so comparing it with the repo's tells nothing,
+            # and a copy without them (set up by hand) would never get them.
+            echo "Updating MQTT bridge configuration..."
+            cp -p ./mqtt/config/mosq_bridge.conf /etc/mqtt/config/mosquitto.conf
+            update_remote_clientid || return 1
 
             # Check if ACL needs updating
             if files_differ "./mqtt/data/acl" "/etc/mqtt/data/acl"; then
@@ -185,15 +186,9 @@ Update_MQTT_Broker(){
                 echo "MQTT bridge ACL already up to date"
             fi
 
-            # Check if certs need updating
-            if dir_needs_update "./mqtt/certs" "/etc/mqtt/certs"; then
-                echo "Updating MQTT certificates..."
-                rm -rf /etc/mqtt/certs
-                mkdir -p /etc/mqtt/certs
-                cp -r ./mqtt/certs/. /etc/mqtt/certs/
-            else
-                echo "MQTT certificates already up to date"
-            fi
+            # Certs: add missing ones; keep the IPC's own and any it changed (unless -R)
+            echo "Checking MQTT certificates..."
+            sync_certs ./mqtt/certs /etc/mqtt/certs "$CERTS_RECORD" "$run_replace_certs" || return 1
         else
             echo "Installing MQTT bridge files"
             mkdir -p /etc/mqtt/config/
@@ -205,7 +200,7 @@ Update_MQTT_Broker(){
             update_remote_clientid
 
             cp -p ./mqtt/data/acl /etc/mqtt/data/acl
-            cp -r ./mqtt/certs/. /etc/mqtt/certs/
+            sync_certs ./mqtt/certs /etc/mqtt/certs "$CERTS_RECORD" "$run_replace_certs" || return 1
             chmod 0700 /etc/mqtt/data/acl
         fi
     else
@@ -244,18 +239,19 @@ Update_ODS(){
     echo "Checking ODS files..."
     if [[ -d /etc/ods/config/ ]]; then
         # Check if ODS config needs updating
-        if dir_needs_update "./ods/config" "/etc/ods/config"; then
-            echo "Updating ODS configuration..."
-            rm -rf /etc/ods/config
-            mkdir -p /etc/ods/config
-            cp -r ./ods/config/. /etc/ods/config/
+        # ODS writes its log files to log/ in this folder (its working directory),
+        # so leave log/ out of the comparison and out of the clean-up.
+        if dir_needs_update "./ods/config" "/etc/ods/config" "log"; then
+            echo "Updating ODS configuration (keeping the ODS logs in /etc/ods/config/log)..."
+            find /etc/ods/config -mindepth 1 -maxdepth 1 ! -name log -exec rm -rf {} +
+            cp -R ./ods/config/. /etc/ods/config/
         else
             echo "ODS configuration already up to date"
         fi
     else
         echo "Installing ODS files..."
         mkdir -p /etc/ods/config/
-        cp -r ./ods/config/. /etc/ods/config
+        cp -R ./ods/config/. /etc/ods/config
     fi
     chown -R 1200:1200 /etc/ods/
 }
@@ -292,7 +288,7 @@ Update_Mongodb(){
             echo "Updating MongoDB configuration..."
             rm -rf /etc/mongodb/config
             mkdir -p /etc/mongodb/config
-            cp -r ./mongodb/config/. /etc/mongodb/config/
+            cp -R ./mongodb/config/. /etc/mongodb/config/
         else
             echo "MongoDB configuration already up to date"
         fi
@@ -300,7 +296,7 @@ Update_Mongodb(){
         # Check if MongoDB data needs updating (exclude runtime db/ directory)
         if dir_needs_update "./mongodb/data" "/etc/mongodb/data" "db"; then
             echo "Updating MongoDB data files..."
-            cp -r ./mongodb/data/. /etc/mongodb/data/
+            cp -R ./mongodb/data/. /etc/mongodb/data/
         else
             echo "MongoDB data files already up to date"
         fi
@@ -310,8 +306,8 @@ Update_Mongodb(){
         mkdir -p /etc/mongodb/config/
         mkdir -p /etc/mongodb/data/
         mkdir -p /etc/mongodb/data/db
-        cp -r ./mongodb/config/. /etc/mongodb/config/
-        cp -r ./mongodb/data/. /etc/mongodb/data/
+        cp -R ./mongodb/config/. /etc/mongodb/config/
+        cp -R ./mongodb/data/. /etc/mongodb/data/
     fi
     chown -R 1000:1000 /etc/mongodb/
 }
@@ -342,6 +338,7 @@ if [[ $(id -u) -ne 0 ]] ; then echo "Please run ssUpgrade.sh as sudo" ; exit 1 ;
 # Source the env.sh file
 if [[ -f "$SCRIPT_DIR/env.sh" ]]; then
     set -a
+    # shellcheck disable=SC1091  # env.sh is per saw; not linted here
     source "$SCRIPT_DIR/env.sh"
     set +a
 else
@@ -363,6 +360,11 @@ run_update_mongodb=false
 run_update_materials=false
 run_init_jp=false
 run_full_update=false
+run_replace_certs=false
+bridge_flag_given=false
+
+# sha256 of each bridge certificate as last copied from the repo (see sync_certs)
+CERTS_RECORD=/etc/mqtt/certs-from-repo.sha256
 
 #####################################################
 # Process the input options. Add options as needed. #
@@ -371,7 +373,7 @@ run_full_update=false
 validate_args "$@" || { Help; exit 1; }
 
 # Get the options
-while getopts ":a:j:d:c:u:AbBhmi" option; do
+while getopts ":a:j:d:c:u:AbBRhmi" option; do
     case ${option} in
         h) # display Help
             Help
@@ -407,26 +409,18 @@ while getopts ":a:j:d:c:u:AbBhmi" option; do
             run_update_mqtt_bridge=true
             run_update_mqtt_broker=true
             Use_MQTT_Bridge=true
-            if [[ -f "$SCRIPT_DIR/env.sh" ]]; then
-                if grep -q "^export Use_MQTT_Bridge=" "$SCRIPT_DIR/env.sh"; then
-                    sed -i "s|^export Use_MQTT_Bridge=.*|export Use_MQTT_Bridge=\"true\"|" "$SCRIPT_DIR/env.sh"
-                else
-                    echo 'export Use_MQTT_Bridge="true"' >> "$SCRIPT_DIR/env.sh"
-                fi
-            fi
+            bridge_flag_given=true
+            save_env_setting "$SCRIPT_DIR/env.sh" Use_MQTT_Bridge true
             ;;
         B) # Disable MQTT Bridge and redeploy the standard broker config
             run_update_mqtt_bridge=false
             run_update_mqtt_broker=true
             Use_MQTT_Bridge=false
-            if [[ -f "$SCRIPT_DIR/env.sh" ]]; then
-                if grep -q "^export Use_MQTT_Bridge=" "$SCRIPT_DIR/env.sh"; then
-                    sed -i "s|^export Use_MQTT_Bridge=.*|export Use_MQTT_Bridge=\"false\"|" "$SCRIPT_DIR/env.sh"
-                else
-                    echo 'export Use_MQTT_Bridge="false"' >> "$SCRIPT_DIR/env.sh"
-                fi
-            fi
+            bridge_flag_given=true
+            save_env_setting "$SCRIPT_DIR/env.sh" Use_MQTT_Bridge false
             ;;
+        R) # Replace bridge certificates changed on this IPC with the repo's
+            run_replace_certs=true;;
         \?) # Invalid option
             echo "ERROR[1] - Invalid option chosen: -$OPTARG"
             echo "Use -h for help and list of valid options"
@@ -464,10 +458,22 @@ if [[ "$run_full_update" == true ]]; then
     run_update_mongodb=true
 fi
 
-# If doing a full update and bridge mode wasn't explicitly toggled,
-# restore the persisted preference from env.sh.
-if [[ "$run_full_update" == true ]] && [[ "${Use_MQTT_Bridge:-false}" == "true" ]]; then
-    run_update_mqtt_bridge=true
+# Bridge mode on a full update (-A, -u) without -b or -B:
+#  - env.sh says "true": use the bridge.
+#  - otherwise, if the live mosquitto.conf is a bridge config, keep the bridge
+#    and save "true" in env.sh. "false" is also the repo's default, so it can't
+#    tell a saw that chose no bridge from one whose bridge was set up by hand
+#    or before the choice was saved. Only -B turns a running bridge off.
+if [[ "$run_full_update" == true ]] && [[ "$bridge_flag_given" != true ]]; then
+    if [[ "${Use_MQTT_Bridge:-false}" == "true" ]]; then
+        run_update_mqtt_bridge=true
+    elif mqtt_conf_is_bridge; then
+        echo "The live MQTT config (/etc/mqtt/config/mosquitto.conf) is a bridge; keeping the bridge"
+        echo "  and saving Use_MQTT_Bridge=\"true\" in env.sh. Run ssUpgrade.sh -B to turn the bridge off."
+        run_update_mqtt_bridge=true
+        Use_MQTT_Bridge=true
+        save_env_setting "$SCRIPT_DIR/env.sh" Use_MQTT_Bridge true
+    fi
 fi
 
 # Require Docker Compose v2 - install if not present
@@ -522,11 +528,11 @@ echo "Docker Compose Version = 2"
 echo ""
 
 echo "Printing the settings..."
-echo "AFG file = "$Afg_File
-echo "JSON file = "$Json_File
-echo "MTConnect Agent file = "$Device_File
-echo "MTConnect UUID = HEMSaw-"$Serial_Number
-echo "Device Control file = "$DevCTL_File
+echo "AFG file = $Afg_File"
+echo "JSON file = $Json_File"
+echo "MTConnect Agent file = $Device_File"
+echo "MTConnect UUID = HEMSaw-$Serial_Number"
+echo "Device Control file = $DevCTL_File"
 echo ""
 
 # check if files are correct

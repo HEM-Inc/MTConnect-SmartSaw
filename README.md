@@ -129,7 +129,7 @@ options:
 Upgrades existing components and restarts services. The upgrade process now runs in parallel for improved performance and includes support for reinitializing MongoDB parts and job databases. Passing `-u` with a new serial number triggers a full component update so the serial number propagates to all configuration files.
 
 ```bash
-Syntax: ssUpgrade.sh [-A|-a File_Name|-j File_Name|-d File_Name|-c File_Name|-u Serial_number|-b|-B|-m|-i|-h]
+Syntax: ssUpgrade.sh [-A|-a File_Name|-j File_Name|-d File_Name|-c File_Name|-u Serial_number|-b|-B|-R|-m|-i|-h]
 
 options:
 -A                Update the MTConnect Agent, HEMsaw adapter, ODS, MQTT, Devctl, and Mongodb application
@@ -141,6 +141,9 @@ options:
                   Triggers a full update so the serial number propagates to all configs
 -b                Enable MQTT bridge mode and update the broker; runs - mosq_bridge.conf; persists ON in env.sh
 -B                Disable MQTT bridge mode and update the broker; runs - mosquitto.conf; persists OFF in env.sh
+                  -A and -u keep a bridge that is already running; only -B turns it off
+-R                With the bridge: also replace certificates in /etc/mqtt/certs that were changed
+                  on this IPC with the repo's (files only on the IPC are always kept)
 -m                Update the MongoDB database with default materials
 -i                ReInit the MongoDB parts and job databases
 -h                Print this Help.

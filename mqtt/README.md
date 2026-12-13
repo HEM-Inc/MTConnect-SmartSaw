@@ -53,6 +53,12 @@ Note:
 3) Optional: Bridge mode
    - Use ssUpgrade.sh -b to switch the broker configuration to mosq_bridge.conf (bridge mode).
    - Place TLS files (ca.crt, client.crt, client.key) into /etc/mqtt/certs on the host.
+   - ssUpgrade copies the repo's mqtt/certs into /etc/mqtt/certs without deleting anything:
+     files only on the IPC are kept, and a cert changed on the IPC is kept (and reported)
+     unless you add -R. Certs the IPC never changed follow the repo; the record of what
+     was copied is /etc/mqtt/certs-from-repo.sha256.
+   - ssUpgrade -A and -u keep a running bridge even if env.sh says Use_MQTT_Bridge="false",
+     and save "true". Use ssUpgrade.sh -B to turn the bridge off.
 
 ## mosquitto.conf (Local Broker)
 
