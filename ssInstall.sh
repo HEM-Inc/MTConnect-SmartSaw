@@ -18,6 +18,7 @@ Help(){
     echo "-c File_Name          Declare the Device control config file name; Defaults to - devctl_json_config.json"
     echo "-u Serial_number      Declare the serial number for the uuid; Defaults to - SmartSaw"
     echo "-b                    Use the MQTT bridge configuration; persists ON in env.sh"
+    echo "                      devctl runs only with the bridge, since it talks only to SmartSaw Connect"
     echo "-B                    Use the standard MQTT configuration; persists OFF in env.sh"
     echo "-h                    Print this Help."
     echo "AFG files"
@@ -345,6 +346,9 @@ InstallODS
 InstallDevctl
 InstallMongodb
 echo ""
+
+# Run devctl only if the broker config just installed is a bridge (see lib.sh)
+apply_devctl_scale || echo "WARNING: could not write .env; devctl keeps its previous setting." >&2
 
 echo "Starting up the Docker image"
 docker compose up --remove-orphans -d

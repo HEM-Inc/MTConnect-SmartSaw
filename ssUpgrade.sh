@@ -21,6 +21,7 @@ Help(){
     echo "-u Serial_number  Declare the serial number for the uuid; Defaults to - SmartSaw"
     echo "                  Triggers a full update so the serial number propagates to all configs"
     echo "-b                Enable MQTT bridge mode and update the broker; persists ON in env.sh"
+    echo "                  devctl runs only in bridge mode, since it talks only to SmartSaw Connect"
     echo "-B                Disable MQTT bridge mode and update the broker (standard config); persists OFF in env.sh"
     echo "                  -A and -u keep a bridge that is already running; only -B turns it off"
     echo "-R                With the bridge: also replace certificates in /etc/mqtt/certs that were changed"
@@ -60,7 +61,7 @@ RunDocker(){
 
     # Display logs
     echo "Displaying container logs..."
-    docker compose logs mtc_adapter mtc_agent mosquitto ods devctl mongodb
+    docker compose logs $(compose_log_services)
 }
 
 
@@ -633,6 +634,11 @@ done
 (( failed )) && exit 1
 
 echo ""
+# Run devctl only if the broker config now deployed is a bridge (see
+# apply_devctl_scale in lib.sh). Decided here, after the broker update, because
+# -A and -u can keep a running bridge that env.sh does not record.
+apply_devctl_scale || echo "WARNING: could not write .env; devctl keeps its previous setting." >&2
+
 # Run Docker after all updates
 RunDocker
 

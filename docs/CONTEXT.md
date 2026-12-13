@@ -18,7 +18,7 @@ An upgrade that replaces all components and their configurations simultaneously.
 When `ssUpgrade.sh` detects that `/etc/mtconnect/config/agent.cfg` is missing, it assumes the system was never installed and delegates execution to `ssInstall.sh`.
 
 ### Component
-One of the six deployable units: **Adapter**, **Agent**, **MQTT Broker**, **ODS**, **Devctl**, **MongoDB**. Each has its own config directory under `/etc` and its own Docker container.
+One of the six deployable units: **Adapter**, **Agent**, **MQTT Broker**, **ODS**, **Devctl**, **MongoDB**. Each has its own config directory under `/etc` and its own Docker container. Devctl's container runs only in bridge mode (`DEVCTL_SCALE` in `.env`, written from whether the deployed broker config is a bridge), since it talks only to SmartSaw Connect.
 
 ### Data Destruction
 The deliberate removal of runtime or persisted state during install/upgrade. In the current codebase, `ssInstall.sh` removes `/etc/mongodb/data/db` and `/etc/ods/config` unconditionally.
