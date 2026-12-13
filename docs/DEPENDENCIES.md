@@ -35,7 +35,7 @@
 | agent | `mtc_agent` | `hemsaw/mtconnect:2.8` | `MTConnect-Agent` (of github.com/HEM-Inc/MTConnect) | `Dockerfile` |
 | mqtt | `mtc_broker` | `hemsaw/mosquitto:2.1` | `mosquitto` | `Dockerfile` (from `eclipse-mosquitto:openssl`) |
 | ods | `ods` | `hemsaw/ods:1.2` | `ODS` | `Dockerfile`, `conanfile adapter`, `conanfile.py` |
-| devctl | `devctl` | `hemsaw/devctl:1.2` | `SSC/devctl` (HEM-Inc/SmartSawConnect) | `SSC/devctl/Dockerfile` (pip, inline) |
+| devctl | `devctl` | `hemsaw/devctl:1.5` | `SSC/devctl` (HEM-Inc/SmartSawConnect) | `SSC/devctl/Dockerfile` (pip, inline) |
 | mongodb | `mongodb` | `mongo:4.4` (Docker Hub, **stale pin**) | `mongodb` (HEM-Inc) builds 8.0 | `mongodb/Dockerfile` |
 | watchtower | `watchtower` | `nickfedor/watchtower:1.24.3` | `nicholas-fedor/watchtower` (maintained fork of the archived `containrrr/watchtower`) | Docker Hub image |
 | — host systemd | `ipc-dashboard` | prebuilt binary (Nuitka) | `ipc-dashboard` (HEM-Inc) | `requirements.txt` |
