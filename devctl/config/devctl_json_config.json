@@ -131,7 +131,7 @@
     }
   ],
   "logger_config": {
-    "logging_level": "debug",
+    "logging_level": "info",
     "file_logging" : "Yes"
   }
 

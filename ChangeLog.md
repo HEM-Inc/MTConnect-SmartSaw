@@ -37,6 +37,7 @@ For build level release notes see https://github.com/mtconnect/cppagent/
 
 ### Changed
 
+- devctl now logs at `info` (`devctl/config/devctl_json_config.json`), not `debug`, and the bridged Mosquitto config (`mqtt/config/mosq_bridge.conf`) drops `log_type all` for Mosquitto's default (error, warning, notice, information). Both wrote far more to the eMMC than normal running needs; raise them only while troubleshooting. Takes effect on the next ssUpgrade.
 - Reverted the MTConnect schema from 2.8 to 2.7 in `agent.cfg` and all device XML config files. MTConnect has published 2.8 only as JSON schema; `MTConnectDevices_2.8.xsd` does not exist (404), so the 2.8 `schemaLocation` could not be validated.
 - Adapter AFGs now send `* mtconnectVersion: 2.7` (was 2.3) to match the agent schema.
 - The five default AFGs (`DC_HA`, `DC_HM`, `DC_SA`, `DC_SM`, `VT_HA`) start with a comment banner saying each is a general PLC tag mapping, not machine specific, with model and machine specifications in the agent device XML chosen with `-d`. They also set `vendor: omron`, so the Go adapter 2.x logs a warning when the device at `plc_host` is not an Omron PLC; the C++ 1.x adapter logs one "Invalid configuration ID" warning for it at startup and ignores it. No other settings changed.
