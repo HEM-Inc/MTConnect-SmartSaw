@@ -34,6 +34,39 @@ check_compose_file() {
     return 1
 }
 
+# devctl only talks to SmartSaw Connect (SSC) through the MQTT bridge: it publishes
+# on monitor/ and listens on control/, and only the bridge carries those to and
+# from SSC. With the bridge off nothing answers it, and its material sync logs a
+# timeout every 3 minutes. So devctl runs only when Use_MQTT_Bridge is true.
+#
+# docker-compose.yml sets devctl's `scale` from DEVCTL_SCALE (default 1). Write it
+# to .env next to docker-compose.yml, so every `docker compose` command run in this
+# folder, by these scripts or by hand, keeps the state the last install or upgrade
+# set. With 0, `docker compose up` also removes a devctl that is still running.
+# Other lines in .env are kept.
+apply_devctl_scale() {
+    local scale=0 tmp
+    [[ "${Use_MQTT_Bridge:-false}" == "true" ]] && scale=1
+    tmp=$(mktemp ./.env.XXXXXX) || return 1
+    [[ -f .env ]] && grep -v '^DEVCTL_SCALE=' .env > "$tmp"
+    echo "DEVCTL_SCALE=$scale" >> "$tmp"
+    chmod 0644 "$tmp"
+    mv "$tmp" .env
+    export DEVCTL_SCALE="$scale"
+    if [[ "$scale" == 1 ]]; then
+        echo "MQTT bridge on: devctl will run (DEVCTL_SCALE=1 in .env)"
+    else
+        echo "MQTT bridge off: devctl will not run (DEVCTL_SCALE=0 in .env)"
+    fi
+}
+
+# Services to show logs for after a restart; devctl only when it runs.
+compose_log_services() {
+    local services="mtc_adapter mtc_agent mosquitto ods mongodb"
+    [[ "${Use_MQTT_Bridge:-false}" == "true" ]] && services="$services devctl"
+    echo "$services"
+}
+
 # Validate command-line arguments for common formatting mistakes.
 # Prints an error and returns 1 if a standalone dash or standalone
 # letter (likely a mistyped option) is found.

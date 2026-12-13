@@ -18,6 +18,7 @@ Help(){
     echo "-c File_Name          Declare the Device control config file name; Defaults to - devctl_json_config.json"
     echo "-u Serial_number      Declare the serial number for the uuid; Defaults to - SmartSaw"
     echo "-b                    Use the MQTT bridge configuration; persists ON in env.sh"
+    echo "                      devctl runs only with the bridge, since it talks only to SmartSaw Connect"
     echo "-B                    Use the standard MQTT configuration; persists OFF in env.sh"
     echo "-h                    Print this Help."
     echo "AFG files"
@@ -281,6 +282,9 @@ if [[ -f "$SCRIPT_DIR/env.sh" ]]; then
         echo "export Use_MQTT_Bridge=\"$Use_MQTT_Bridge\"" >> "$SCRIPT_DIR/env.sh"
     fi
 fi
+
+# Run devctl only with the MQTT bridge (see apply_devctl_scale in lib.sh)
+apply_devctl_scale || { echo "ERROR: could not write .env" >&2; exit 1; }
 
 # Require Docker Compose v2 - install if not present
 if ! docker compose version &> /dev/null; then

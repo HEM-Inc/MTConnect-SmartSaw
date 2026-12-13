@@ -94,6 +94,11 @@ services:
     container_name: devctl
     hostname: devctl
     image: hemsaw/devctl:1.5
+    # devctl only talks to SmartSaw Connect over the MQTT bridge, so it runs only when
+    # Use_MQTT_Bridge is true in env.sh. ssInstall/ssUpgrade write DEVCTL_SCALE to .env
+    # next to this file (1 with the bridge on, 0 with it off), and every docker compose
+    # command in this folder reads it. Without .env devctl runs, as before.
+    scale: ${DEVCTL_SCALE:-1}
     user: devctl
     working_dir: "/devctl"
     labels:

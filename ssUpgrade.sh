@@ -21,7 +21,9 @@ Help(){
     echo "-u Serial_number  Declare the serial number for the uuid; Defaults to - SmartSaw"
     echo "                  Triggers a full update so the serial number propagates to all configs"
     echo "-b                Enable MQTT bridge mode and update the broker; persists ON in env.sh"
+    echo "                  devctl runs only in bridge mode, since it talks only to SmartSaw Connect"
     echo "-B                Disable MQTT bridge mode and update the broker (standard config); persists OFF in env.sh"
+    echo "                  Also stops devctl"
     echo "-i                ReInit the MongoDB parts and job databases"
     echo "-m                Update the MongoDB database with default materials"
     echo "-h                Print this Help."
@@ -57,7 +59,7 @@ RunDocker(){
 
     # Display logs
     echo "Displaying container logs..."
-    docker compose logs mtc_adapter mtc_agent mosquitto ods devctl mongodb
+    docker compose logs $(compose_log_services)
 }
 
 
@@ -483,6 +485,9 @@ fi
 
 # Stop before changing anything if docker-compose.yml does not parse
 check_compose_file || exit 1
+
+# Run devctl only with the MQTT bridge (see apply_devctl_scale in lib.sh)
+apply_devctl_scale || { echo "ERROR: could not write .env; nothing was changed." >&2; exit 1; }
 
 # check if install or upgrade
 if [[ ! -f /etc/mtconnect/config/agent.cfg ]]; then

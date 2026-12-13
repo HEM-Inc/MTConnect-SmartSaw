@@ -140,7 +140,7 @@ options:
 -u Serial_number  Declare the serial number for the uuid; Defaults to - SmartSaw
                   Triggers a full update so the serial number propagates to all configs
 -b                Enable MQTT bridge mode and update the broker; runs - mosq_bridge.conf; persists ON in env.sh
--B                Disable MQTT bridge mode and update the broker; runs - mosquitto.conf; persists OFF in env.sh
+-B                Disable MQTT bridge mode and update the broker; runs - mosquitto.conf; persists OFF in env.sh; stops devctl
 -m                Update the MongoDB database with default materials
 -i                ReInit the MongoDB parts and job databases
 -h                Print this Help.
@@ -194,6 +194,8 @@ The ODS manages data storage and retrieval for parts, materials, and operational
 ### DEVCTL (Device Control Platform)
 
 The Device Control Platform enables remote programming of materials and jobs. It provides an interface for defining, scheduling, and managing cutting operations.
+
+devctl talks only to SmartSaw Connect, through the MQTT bridge, so it runs only in bridge mode (`Use_MQTT_Bridge="true"` in `env.sh`, set with `-b`). `docker-compose.yml` sets devctl's `scale` from `DEVCTL_SCALE` (default 1). `ssInstall.sh` and `ssUpgrade.sh` write `DEVCTL_SCALE=1` (bridge on) or `0` (bridge off) to `.env` next to `docker-compose.yml`, so `docker compose` run by hand in this folder keeps the state the last install or upgrade set. Its config is still installed under `/etc/devctl` either way, so `ssUpgrade.sh -b` can start it later.
 
 ### MQTT Broker
 
@@ -281,6 +283,7 @@ The `env.sh` file defines default configuration file names:
 - `Device_File`: Default MTConnect device XML file
 - `Serial_Number`: Default serial number for UUID generation
 - `DevCTL_File`: Default device control configuration file
+- `Use_MQTT_Bridge`: `"true"` for bridge mode (SmartSaw Connect); also decides whether devctl runs
 
 ## MTConnect Data Items and Features
 
