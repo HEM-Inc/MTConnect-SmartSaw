@@ -23,6 +23,10 @@ AI_CRED_DIR="/etc/credstore.encrypted"
 AI_CRED_FILE="${AI_CRED_DIR}/${AI_CRED_NAME}.cred"
 # Records which protection the credential was created with (tpm+disk|disk).
 AI_PROTECTION_FILE="${AI_CRED_DIR}/${AI_CRED_NAME}.protection"
+# Fallback where systemd-creds is missing (Ubuntu before 24.04) or can't
+# create the credential: the 32-byte data key in a file only root can read.
+AI_ROOT_DIR="/etc/ipc-dashboard"
+AI_ROOT_KEY="${AI_ROOT_DIR}/ai-key"
 # Root helper the unit runs before the dashboard (ExecStartPre=-+): decrypts
 # the credential to /run/ipc-dashboard/ai.key, or writes ai.error.
 AI_HELPER_DIR="/usr/local/lib/ipc-dashboard"
@@ -46,12 +50,12 @@ Help() {
     echo "IPC Dashboard Service Manager"
     echo
     echo "Syntax:"
-    echo "  sudo ./dashService.sh -I [version]"
-    echo "  sudo ./dashService.sh -U [version]"
-    echo "  sudo ./dashService.sh -S"
-    echo "  sudo ./dashService.sh -T"
-    echo "  sudo ./dashService.sh -R"
-    echo "  sudo ./dashService.sh -U [version] --reset-ai-credential"
+    echo "  sudo bash dashService.sh -I [version]"
+    echo "  sudo bash dashService.sh -U [version]"
+    echo "  sudo bash dashService.sh -S"
+    echo "  sudo bash dashService.sh -T"
+    echo "  sudo bash dashService.sh -R"
+    echo "  sudo bash dashService.sh -U [version] --reset-ai-credential"
     echo
     echo "Options:"
     echo "  -I [version]  Install/update service and binary"
@@ -67,9 +71,9 @@ Help() {
     echo "                dashboard afterwards."
     echo
     echo "Examples:"
-    echo "  sudo ./dashService.sh -I"
-    echo "  sudo ./dashService.sh -I v1.1.10"
-    echo "  sudo ./dashService.sh -U"
+    echo "  sudo bash dashService.sh -I"
+    echo "  sudo bash dashService.sh -I v1.1.10"
+    echo "  sudo bash dashService.sh -U"
 }
 
 
@@ -446,6 +450,11 @@ ensure_tpm_libraries() {
 # plaintext is never written to disk and the credential
 # can only be decrypted on this IPC.
 #
+# Where systemd-creds is missing (systemd before 250, i.e.
+# Ubuntu before 24.04) or fails, the 32 bytes go in
+# ${AI_ROOT_KEY} instead (root:root 0600, in a 0700 folder):
+# readable only by root, like systemd-creds' own host key.
+#
 # An existing credential is never replaced: the dashboard's
 # stored AI key is encrypted with it. --reset-ai-credential
 # replaces it, and the key must then be entered again.
@@ -462,10 +471,24 @@ setup_ai_credential() {
 
     AI_PROTECTION=""
 
+    if [[ "$RESET_AI_CREDENTIAL" -eq 1 ]]; then
+        # Replace whichever kind exists; the stored AI key is lost either way.
+        rm -f "$AI_ROOT_KEY"
+    fi
+
+    # A root-only key file made earlier stays in use, even after an
+    # upgrade to 24.04: the dashboard's stored AI key is sealed with it.
+    if [[ -f "$AI_ROOT_KEY" ]]; then
+        echo "AI key-storage key present (root-only file)."
+        AI_PROTECTION="disk"
+        return 0
+    fi
+
     # systemd-creds arrived in systemd 250 (Ubuntu 24.04 has 255).
     if ! command -v systemd-creds &> /dev/null; then
-        echo "AI assistant key storage needs Ubuntu 24.04; the assistant stays off on this IPC."
-        return 0
+        echo "systemd-creds is not available (Ubuntu before 24.04): using a root-only key file."
+        setup_ai_root_key
+        return $?
     fi
 
     if [[ -f "$AI_CRED_FILE" && "$RESET_AI_CREDENTIAL" -ne 1 ]]; then
@@ -479,7 +502,7 @@ setup_ai_credential() {
             echo "  (the TPM may have been cleared by a BIOS reset or firmware update)."
             echo "  The dashboard still starts; Agent Chat will ask for the key again."
             echo "  To create a new credential, run:"
-            echo "    sudo ./dashService.sh -U --reset-ai-credential"
+            echo "    sudo bash dashService.sh -U --reset-ai-credential"
             echo "  then enter the AI key again in the dashboard."
         fi
 
@@ -518,9 +541,10 @@ setup_ai_credential() {
 
     if ! head -c 32 /dev/urandom \
         | systemd-creds encrypt --name="$AI_CRED_NAME" --with-key="$with_key" - "$temp_cred"; then
-        echo "ERROR: Failed to create the AI key-storage credential."
+        echo "WARNING: systemd-creds could not create the credential (${protection}): using a root-only key file."
         rm -f "$temp_cred"
-        return 1
+        setup_ai_root_key
+        return $?
     fi
 
     chown root:root "$temp_cred"
@@ -542,6 +566,49 @@ setup_ai_credential() {
     fi
 
     AI_PROTECTION="$protection"
+
+    return 0
+}
+
+
+############################################################
+# Agent Chat key-storage fallback: a root-only key file
+#
+# ${AI_ROOT_KEY}: 32 random bytes, root:root 0600, in
+# ${AI_ROOT_DIR} (0700). Sets AI_PROTECTION to disk.
+############################################################
+
+setup_ai_root_key() {
+
+    local temp_key
+
+    if ! install -d -m 0700 -o root -g root "$AI_ROOT_DIR"; then
+        echo "ERROR: Failed to create ${AI_ROOT_DIR}."
+        return 1
+    fi
+
+    temp_key="$(mktemp "${AI_ROOT_DIR}/.ai-key.XXXXXX")" || return 1
+
+    if ! head -c 32 /dev/urandom > "$temp_key" \
+        || [[ "$(stat -c %s "$temp_key")" -ne 32 ]] \
+        || ! chown root:root "$temp_key" \
+        || ! chmod 0600 "$temp_key" \
+        || ! mv -f "$temp_key" "$AI_ROOT_KEY"; then
+        echo "ERROR: Failed to create ${AI_ROOT_KEY}."
+        rm -f "$temp_key"
+        return 1
+    fi
+
+    # A systemd-creds credential left from before would be ignored.
+    rm -f "$AI_CRED_FILE" "$AI_PROTECTION_FILE"
+
+    echo "AI key-storage key created: ${AI_ROOT_KEY} (root-only file)"
+
+    if [[ "$RESET_AI_CREDENTIAL" -eq 1 ]]; then
+        echo "The AI key must be entered again in the dashboard (Agent Chat settings)."
+    fi
+
+    AI_PROTECTION="disk"
 
     return 0
 }
@@ -577,6 +644,7 @@ install_ai_helper() {
     if ! sed \
         -e "s|IPC_SERVICE_USER|${service_user}|g" \
         -e "s|IPC_AI_CREDENTIAL|${AI_CRED_FILE}|g" \
+        -e "s|IPC_AI_ROOT_KEY|${AI_ROOT_KEY}|g" \
         "$template" > "$temp_helper" \
         || ! chown root:root "$temp_helper" \
         || ! chmod 0755 "$temp_helper" \

@@ -9,6 +9,10 @@
 # ipc-dashboard.service runs it as root before the dashboard
 # starts (ExecStartPre=-+...).
 #
+# The data key comes from the systemd-creds credential, or,
+# where dashService.sh fell back to it (Ubuntu before 24.04,
+# or systemd-creds failed), from a root-only key file.
+#
 # Success: /run/ipc-dashboard/ai.key, the 32-byte data key,
 #          owned by the service user, mode 0400.
 # Failure: no ai.key, and /run/ipc-dashboard/ai.error (0444)
@@ -22,6 +26,7 @@
 SERVICE_USER="IPC_SERVICE_USER"
 CRED_NAME="ipc-dashboard-ai"
 CRED_FILE="IPC_AI_CREDENTIAL"
+ROOT_KEY="IPC_AI_ROOT_KEY"
 KEY_SIZE=32
 
 # systemd sets RUNTIME_DIRECTORY from RuntimeDirectory=ipc-dashboard.
@@ -54,7 +59,16 @@ rm -f "$ERROR_FILE"
 
 temp_key="$(mktemp "${RUN_DIR}/.ai.key.XXXXXX")" || report_failure
 
-if systemd-creds decrypt --name="$CRED_NAME" "$CRED_FILE" - > "$temp_key" 2> /dev/null \
+# The root-only file, when dashService.sh made one; otherwise the credential.
+read_key() {
+    if [[ -f "$ROOT_KEY" ]]; then
+        cat "$ROOT_KEY"
+    else
+        systemd-creds decrypt --name="$CRED_NAME" "$CRED_FILE" - 2> /dev/null
+    fi
+}
+
+if read_key > "$temp_key" \
     && [[ "$(stat -c %s "$temp_key")" -eq "$KEY_SIZE" ]] \
     && chown "$SERVICE_USER" "$temp_key" \
     && chmod 0400 "$temp_key" \
