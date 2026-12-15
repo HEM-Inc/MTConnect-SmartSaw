@@ -32,6 +32,8 @@ For build level release notes see https://github.com/mtconnect/cppagent/
 - `dashService.sh -I`/`-U` removes the Agent Chat key storage the IPC Dashboard 2.2.0 betas set up (Agent Chat was removed before 2.2.0): `/etc/credstore.encrypted/ipc-dashboard-ai.{cred,protection}`, `/etc/ipc-dashboard/ai-key` and `/usr/local/lib/ipc-dashboard/ai-credential.sh`, and the unit's `ExecStartPre` helper line and runtime directory. TPM libraries a beta installed are left in place. `--reset-ai-credential` is accepted and ignored.
 - The help text and messages say `sudo bash dashService.sh`: the script is not executable in the repo.
 
+- `ssUpgrade.sh` disables the legacy native adapter, `hemadapter.service`, where it is still enabled or running (`systemctl disable --now`), and `ssInstall.sh` and `ssClean.sh -d` add it to the legacy services they remove. It is a leftover from before the adapter moved into Docker (`mtc_adapter`): it kept polling the PLC beside `mtc_adapter` and served an adapter feed on port 2221 that nothing read. Its unit file and program are left in place; `sudo systemctl enable --now hemadapter` brings it back.
+
 - `ssUpgrade.sh -R`: with the bridge (`-b`, or `-A`/`-u` with the bridge on), also replace certificates in `/etc/mqtt/certs` that were changed on the IPC with the repo's `mqtt/certs`. Files only on the IPC are always kept.
 
 ### Changed

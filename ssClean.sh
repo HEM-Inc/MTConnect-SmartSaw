@@ -110,7 +110,7 @@ Uninstall_Docker(){
 }
 
 Uninstall_Daemon(){
-    for svc in adapter ods; do
+    for svc in adapter hemadapter ods; do
         if service_exists "$svc"; then
             echo "Removing $svc systemd service..."
             systemctl stop    "$svc"

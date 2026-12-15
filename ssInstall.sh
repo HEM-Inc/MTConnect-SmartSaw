@@ -254,9 +254,10 @@ fi
 acquire_upgrade_lock install
 
 # Detect and disable legacy systemd services during daemon -> Docker migration
-if service_exists adapter || service_exists ods || service_exists mongod; then
+if service_exists adapter || service_exists hemadapter || service_exists ods || service_exists mongod; then
     echo "Legacy systemd services detected. Disabling them for Docker migration..."
-    for svc in adapter ods; do
+    # hemadapter: the native adapter some IPCs still run beside mtc_adapter
+    for svc in adapter hemadapter ods; do
         if service_exists "$svc"; then
             echo "Stopping and disabling $svc.service..."
             systemctl stop "$svc" 2>/dev/null || true
