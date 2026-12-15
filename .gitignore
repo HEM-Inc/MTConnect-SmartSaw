@@ -249,7 +249,7 @@ pyrightconfig.json
 ipc_dashboard/bin/
 
 # IPC Dashboard state, written on the IPC at run time (accounts, audit log,
-# the sealed AI key and settings, saved logs, reminders, deleted files)
+# saved logs, reminders, deleted files; assistant/ is from the 2.2.0 betas)
 ipc_dashboard/users.json
 ipc_dashboard/.env
 ipc_dashboard/audit/
