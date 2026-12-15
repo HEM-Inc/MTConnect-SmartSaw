@@ -21,6 +21,12 @@
 #
 # Always exits 0: the dashboard must start either way; only
 # Agent Chat reports the problem.
+#
+# RUN_DIR belongs to the service user, who could swap a file
+# there for a symlink between our steps. So every file is made,
+# filled, chowned and chmodded in STAGE_DIR, which only root can
+# write, and only then renamed into RUN_DIR (a rename replaces a
+# symlink there; it never follows it).
 ############################################################
 
 SERVICE_USER="IPC_SERVICE_USER"
@@ -33,8 +39,14 @@ KEY_SIZE=32
 RUN_DIR="${RUNTIME_DIRECTORY:-/run/ipc-dashboard}"
 KEY_FILE="${RUN_DIR}/ai.key"
 ERROR_FILE="${RUN_DIR}/ai.error"
+# Root-only, beside RUN_DIR so the final rename stays on one filesystem.
+STAGE_DIR="$(dirname "$RUN_DIR")/.ipc-dashboard-ai-stage"
 
 umask 077
+
+rm -rf "$STAGE_DIR"
+install -d -m 0700 -o root -g root "$STAGE_DIR" || exit 0
+trap 'rm -rf "$STAGE_DIR"' EXIT
 
 report_failure() {
 
@@ -42,10 +54,10 @@ report_failure() {
 
     rm -f "$KEY_FILE"
 
-    temp_error="$(mktemp "${RUN_DIR}/.ai.error.XXXXXX")" || exit 0
+    temp_error="$(mktemp "${STAGE_DIR}/ai.error.XXXXXX")" || exit 0
     printf '%s' "decrypt-failed" > "$temp_error"
     chmod 0444 "$temp_error"
-    mv -f "$temp_error" "$ERROR_FILE"
+    mv -fT "$temp_error" "$ERROR_FILE"
 
     echo "ai-credential: ${CRED_FILE} could not be decrypted; Agent Chat needs its key entered again." >&2
     exit 0
@@ -57,7 +69,7 @@ fi
 
 rm -f "$ERROR_FILE"
 
-temp_key="$(mktemp "${RUN_DIR}/.ai.key.XXXXXX")" || report_failure
+temp_key="$(mktemp "${STAGE_DIR}/ai.key.XXXXXX")" || report_failure
 
 # The root-only file, when dashService.sh made one; otherwise the credential.
 read_key() {
@@ -72,7 +84,7 @@ if read_key > "$temp_key" \
     && [[ "$(stat -c %s "$temp_key")" -eq "$KEY_SIZE" ]] \
     && chown "$SERVICE_USER" "$temp_key" \
     && chmod 0400 "$temp_key" \
-    && mv -f "$temp_key" "$KEY_FILE"; then
+    && mv -fT "$temp_key" "$KEY_FILE"; then
     exit 0
 fi
 
