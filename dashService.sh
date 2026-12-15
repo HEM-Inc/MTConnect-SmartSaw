@@ -14,32 +14,16 @@ GITHUB_REPO="ipc-dashboard-release"
 # Allows the IPC Dashboard backend to restart only this service.
 SUDOERS_FILE="/etc/sudoers.d/ipc-dashboard-update"
 
-# Agent Chat key storage. The dashboard encrypts the customer's AI key with
-# a 32-byte data key that systemd decrypts and hands to the service as the
-# credential below, decrypted at each start by ${AI_HELPER} into
-# /run/ipc-dashboard/ai.key.
-AI_CRED_NAME="ipc-dashboard-ai"
-AI_CRED_DIR="/etc/credstore.encrypted"
-AI_CRED_FILE="${AI_CRED_DIR}/${AI_CRED_NAME}.cred"
-# Records which protection the credential was created with (tpm+disk|disk).
-AI_PROTECTION_FILE="${AI_CRED_DIR}/${AI_CRED_NAME}.protection"
-# Fallback where systemd-creds is missing (Ubuntu before 24.04) or can't
-# create the credential: the 32-byte data key in a file only root can read.
-AI_ROOT_DIR="/etc/ipc-dashboard"
-AI_ROOT_KEY="${AI_ROOT_DIR}/ai-key"
-# Root helper the unit runs before the dashboard (ExecStartPre=-+): decrypts
-# the credential to /run/ipc-dashboard/ai.key, or writes ai.error.
-AI_HELPER_DIR="/usr/local/lib/ipc-dashboard"
-AI_HELPER="${AI_HELPER_DIR}/ai-credential.sh"
-# TSS2 libraries systemd-creds loads to use the TPM (Ubuntu 24.04 names).
-TPM_LIB_PACKAGES=(libtss2-esys-3.0.2-0t64 libtss2-rc0t64 libtss2-mu-4.0.1-0t64)
-
-# Set by --reset-ai-credential.
-RESET_AI_CREDENTIAL=0
-
-# Set by setup_ai_credential: the protection of a usable credential
-# (tpm+disk|disk), or empty when the unit must not load one.
-AI_PROTECTION=""
+# Left on an IPC by the 2.2.0 betas' Agent Chat (since removed): the
+# key-storage credential or root-only key file, and its root helper.
+# install_service deletes them.
+AI_LEFTOVER_FILES=(
+    /etc/credstore.encrypted/ipc-dashboard-ai.cred
+    /etc/credstore.encrypted/ipc-dashboard-ai.protection
+    /etc/ipc-dashboard/ai-key
+    /usr/local/lib/ipc-dashboard/ai-credential.sh
+)
+AI_LEFTOVER_DIRS=(/etc/ipc-dashboard /usr/local/lib/ipc-dashboard)
 
 
 ############################################################
@@ -55,7 +39,6 @@ Help() {
     echo "  sudo bash dashService.sh -S"
     echo "  sudo bash dashService.sh -T"
     echo "  sudo bash dashService.sh -R"
-    echo "  sudo bash dashService.sh -U [version] --reset-ai-credential"
     echo
     echo "Options:"
     echo "  -I [version]  Install/update service and binary"
@@ -64,11 +47,6 @@ Help() {
     echo "  -T            Stop service"
     echo "  -R            Restart service"
     echo "  -h            Show help"
-    echo
-    echo "  --reset-ai-credential"
-    echo "                With -I or -U: replace the Agent Chat key-storage"
-    echo "                credential. The AI key must be entered again in the"
-    echo "                dashboard afterwards."
     echo
     echo "Examples:"
     echo "  sudo bash dashService.sh -I"
@@ -348,7 +326,8 @@ download_binary() {
 #
 # docker: lets the dashboard manage the SmartSaw containers.
 # adm:    lets the dashboard read the journal and /var/log
-#         without sudo (Agent Chat and the log pages).
+#         without sudo (the log pages, the hardening log on
+#         the Security page, and the support bundle).
 #
 # Group changes apply to the service at its next restart.
 ############################################################
@@ -377,281 +356,32 @@ ensure_user_in_group() {
 
 
 ############################################################
-# TPM state as systemd-creds reports it: yes, partial or no.
-############################################################
-
-tpm2_state() {
-
-    local state
-
-    state="$(systemd-creds has-tpm2 2>/dev/null | head -n 1)"
-
-    echo "${state:-no}"
-}
-
-
-############################################################
-# Install the TSS2 libraries systemd-creds needs for the TPM
+# Remove what the 2.2.0 betas' Agent Chat left behind
 #
-# Only when the IPC has a TPM (/dev/tpmrm0) and systemd-creds
-# reports "partial" with the libraries missing. The three
-# library packages are what systemd loads; tpm2-tools pulls
-# in the same libraries and is the fallback where those
-# package names differ (other Ubuntu releases).
-#
-# Never fatal: without the libraries the credential is
-# protected by this disk alone.
+# The key-storage credential or root-only key file and the
+# root helper (AI_LEFTOVER_FILES), and their folders when
+# empty. The dashboard deletes its own sealed AI key and
+# settings. Nothing is said when there is nothing to remove.
 ############################################################
 
-ensure_tpm_libraries() {
+remove_ai_leftovers() {
 
-    local lib
-    local missing=0
+    local f
+    local d
+    local removed=0
 
-    # No TPM: nothing to do, say nothing.
-    if [[ ! -e /dev/tpmrm0 ]]; then
-        return 0
-    fi
-
-    if [[ "$(tpm2_state)" != "partial" ]]; then
-        return 0
-    fi
-
-    for lib in libtss2-esys.so.0 libtss2-rc.so.0 libtss2-mu.so.0; do
-        if ! grep -q "$lib" <<< "$(ldconfig -p)"; then
-            missing=1
+    for f in "${AI_LEFTOVER_FILES[@]}"; do
+        if [[ -e "$f" || -L "$f" ]]; then
+            rm -f "$f" && removed=1
         fi
     done
 
-    if [[ "$missing" -eq 0 ]]; then
-        return 0
-    fi
+    for d in "${AI_LEFTOVER_DIRS[@]}"; do
+        [[ -d "$d" ]] && rmdir "$d" 2> /dev/null
+    done
 
-    echo "Installing TPM libraries for key storage..."
-
-    if apt-get install -y "${TPM_LIB_PACKAGES[@]}" \
-        || apt-get install -y tpm2-tools; then
-        echo "TPM libraries installed."
-    else
-        echo "WARNING: Could not install the TPM libraries;"
-        echo "  the AI key will be protected by this disk only."
-    fi
-
-    return 0
-}
-
-
-############################################################
-# Agent Chat key-storage credential
-#
-# Creates ${AI_CRED_FILE} once, as root: 32 random bytes
-# encrypted by systemd-creds with this IPC's host key and,
-# where there is a working TPM 2.0, the TPM as well. The
-# plaintext is never written to disk and the credential
-# can only be decrypted on this IPC.
-#
-# Where systemd-creds is missing (systemd before 250, i.e.
-# Ubuntu before 24.04) or fails, the 32 bytes go in
-# ${AI_ROOT_KEY} instead (root:root 0600, in a 0700 folder):
-# readable only by root, like systemd-creds' own host key.
-#
-# An existing credential is never replaced: the dashboard's
-# stored AI key is encrypted with it. --reset-ai-credential
-# replaces it, and the key must then be entered again.
-#
-# Sets AI_PROTECTION to tpm+disk or disk when the unit can
-# load the credential, or leaves it empty.
-############################################################
-
-setup_ai_credential() {
-
-    local with_key
-    local protection
-    local temp_cred
-
-    AI_PROTECTION=""
-
-    if [[ "$RESET_AI_CREDENTIAL" -eq 1 ]]; then
-        # Replace whichever kind exists; the stored AI key is lost either way.
-        rm -f "$AI_ROOT_KEY"
-    fi
-
-    # A root-only key file made earlier stays in use, even after an
-    # upgrade to 24.04: the dashboard's stored AI key is sealed with it.
-    if [[ -f "$AI_ROOT_KEY" ]]; then
-        echo "AI key-storage key present (root-only file)."
-        AI_PROTECTION="disk"
-        return 0
-    fi
-
-    # systemd-creds arrived in systemd 250 (Ubuntu 24.04 has 255).
-    if ! command -v systemd-creds &> /dev/null; then
-        echo "systemd-creds is not available (Ubuntu before 24.04): using a root-only key file."
-        setup_ai_root_key
-        return $?
-    fi
-
-    if [[ -f "$AI_CRED_FILE" && "$RESET_AI_CREDENTIAL" -ne 1 ]]; then
-
-        # Check it still decrypts: after a BIOS reset or firmware
-        # update a firmware TPM can be cleared. The dashboard still
-        # starts (the helper's failure is ignored); Agent Chat
-        # reports the problem.
-        if ! systemd-creds decrypt --name="$AI_CRED_NAME" "$AI_CRED_FILE" - > /dev/null 2>&1; then
-            echo "WARNING: The AI key-storage credential can no longer be decrypted"
-            echo "  (the TPM may have been cleared by a BIOS reset or firmware update)."
-            echo "  The dashboard still starts; Agent Chat will ask for the key again."
-            echo "  To create a new credential, run:"
-            echo "    sudo bash dashService.sh -U --reset-ai-credential"
-            echo "  then enter the AI key again in the dashboard."
-        fi
-
-        protection="$(cat "$AI_PROTECTION_FILE" 2>/dev/null)"
-
-        if [[ "$protection" != "tpm+disk" && "$protection" != "disk" ]]; then
-            protection="disk"
-            [[ "$(tpm2_state)" == "yes" ]] && protection="tpm+disk"
-        fi
-
-        echo "AI key-storage credential present (${protection})."
-        AI_PROTECTION="$protection"
-        return 0
-    fi
-
-    if [[ "$(tpm2_state)" == "yes" ]]; then
-        with_key="host+tpm2"
-        protection="tpm+disk"
-    else
-        with_key="host"
-        protection="disk"
-    fi
-
-    if [[ -f "$AI_CRED_FILE" ]]; then
-        echo "Replacing the AI key-storage credential (--reset-ai-credential)..."
-    else
-        echo "Creating the AI key-storage credential (${protection})..."
-    fi
-
-    if ! install -d -m 0700 -o root -g root "$AI_CRED_DIR"; then
-        echo "ERROR: Failed to create ${AI_CRED_DIR}."
-        return 1
-    fi
-
-    temp_cred="$(mktemp "${AI_CRED_DIR}/.${AI_CRED_NAME}.XXXXXX")"
-
-    if ! head -c 32 /dev/urandom \
-        | systemd-creds encrypt --name="$AI_CRED_NAME" --with-key="$with_key" - "$temp_cred"; then
-        echo "WARNING: systemd-creds could not create the credential (${protection}): using a root-only key file."
-        rm -f "$temp_cred"
-        setup_ai_root_key
-        return $?
-    fi
-
-    chown root:root "$temp_cred"
-    chmod 0600 "$temp_cred"
-
-    if ! mv -f "$temp_cred" "$AI_CRED_FILE"; then
-        echo "ERROR: Failed to install the AI key-storage credential."
-        rm -f "$temp_cred"
-        return 1
-    fi
-
-    echo "$protection" > "$AI_PROTECTION_FILE"
-    chmod 0600 "$AI_PROTECTION_FILE"
-
-    echo "AI key-storage credential created: ${AI_CRED_FILE}"
-
-    if [[ "$RESET_AI_CREDENTIAL" -eq 1 ]]; then
-        echo "The AI key must be entered again in the dashboard (Agent Chat settings)."
-    fi
-
-    AI_PROTECTION="$protection"
-
-    return 0
-}
-
-
-############################################################
-# Agent Chat key-storage fallback: a root-only key file
-#
-# ${AI_ROOT_KEY}: 32 random bytes, root:root 0600, in
-# ${AI_ROOT_DIR} (0700). Sets AI_PROTECTION to disk.
-############################################################
-
-setup_ai_root_key() {
-
-    local temp_key
-
-    if ! install -d -m 0700 -o root -g root "$AI_ROOT_DIR"; then
-        echo "ERROR: Failed to create ${AI_ROOT_DIR}."
-        return 1
-    fi
-
-    temp_key="$(mktemp "${AI_ROOT_DIR}/.ai-key.XXXXXX")" || return 1
-
-    if ! head -c 32 /dev/urandom > "$temp_key" \
-        || [[ "$(stat -c %s "$temp_key")" -ne 32 ]] \
-        || ! chown root:root "$temp_key" \
-        || ! chmod 0600 "$temp_key" \
-        || ! mv -f "$temp_key" "$AI_ROOT_KEY"; then
-        echo "ERROR: Failed to create ${AI_ROOT_KEY}."
-        rm -f "$temp_key"
-        return 1
-    fi
-
-    # A systemd-creds credential left from before would be ignored.
-    rm -f "$AI_CRED_FILE" "$AI_PROTECTION_FILE"
-
-    echo "AI key-storage key created: ${AI_ROOT_KEY} (root-only file)"
-
-    if [[ "$RESET_AI_CREDENTIAL" -eq 1 ]]; then
-        echo "The AI key must be entered again in the dashboard (Agent Chat settings)."
-    fi
-
-    AI_PROTECTION="disk"
-
-    return 0
-}
-
-
-############################################################
-# Install the Agent Chat credential helper
-#
-# ${AI_HELPER}, 0755 root, from ipc_dashboard/services/
-# ai-credential.sh with the service user and credential path
-# filled in. The unit runs it as root before each start.
-############################################################
-
-install_ai_helper() {
-
-    local template="$1"
-    local service_user="$2"
-    local temp_helper
-
-    if [[ ! -f "$template" ]]; then
-        echo "ERROR: AI credential helper not found:"
-        echo "  $template"
-        return 1
-    fi
-
-    if ! install -d -m 0755 -o root -g root "$AI_HELPER_DIR"; then
-        echo "ERROR: Failed to create ${AI_HELPER_DIR}."
-        return 1
-    fi
-
-    temp_helper="$(mktemp "${AI_HELPER_DIR}/.ai-credential.XXXXXX")"
-
-    if ! sed \
-        -e "s|IPC_SERVICE_USER|${service_user}|g" \
-        -e "s|IPC_AI_CREDENTIAL|${AI_CRED_FILE}|g" \
-        -e "s|IPC_AI_ROOT_KEY|${AI_ROOT_KEY}|g" \
-        "$template" > "$temp_helper" \
-        || ! chown root:root "$temp_helper" \
-        || ! chmod 0755 "$temp_helper" \
-        || ! mv -f "$temp_helper" "$AI_HELPER"; then
-        echo "ERROR: Failed to install ${AI_HELPER}."
-        rm -f "$temp_helper"
-        return 1
+    if [[ "$removed" -eq 1 ]]; then
+        echo "Removed the Agent Chat key storage left by a 2.2.0 beta."
     fi
 
     return 0
@@ -660,10 +390,6 @@ install_ai_helper() {
 
 ############################################################
 # Generate the systemd unit from its template
-#
-# The Agent Chat lines (ExecStartPre helper and protection)
-# are kept only when ai_protection is set, i.e. when the
-# credential exists.
 ############################################################
 
 generate_unit_file() {
@@ -672,25 +398,10 @@ generate_unit_file() {
     local output="$2"
     local ipc_dir="$3"
     local ipc_binary="$4"
-    local ai_protection="$5"
-    local ai_args
-
-    if [[ -n "$ai_protection" ]]; then
-        ai_args=(
-            -e "s|IPC_AI_HELPER|${AI_HELPER}|g"
-            -e "s|IPC_AI_PROTECTION|${ai_protection}|g"
-        )
-    else
-        ai_args=(
-            -e "/IPC_AI_HELPER/d"
-            -e "/IPC_AI_PROTECTION/d"
-        )
-    fi
 
     sed \
         -e "s|IPCDB_WORKING_DIR|${ipc_dir}|g" \
         -e "s|IPC_BINARY|${ipc_binary}|g" \
-        "${ai_args[@]}" \
         "$template" \
         > "$output"
 }
@@ -755,22 +466,13 @@ install_service() {
         return 1
     fi
 
-    # Agent Chat: journal and /var/log access, TPM libraries,
-    # and the key-storage credential the unit loads.
+    # Journal and /var/log access for the log pages, the
+    # Security page and the support bundle.
     if ! ensure_user_in_group "$service_user" adm; then
         return 1
     fi
 
-    ensure_tpm_libraries
-
-    if ! setup_ai_credential; then
-        return 1
-    fi
-
-    if [[ -n "$AI_PROTECTION" ]] \
-        && ! install_ai_helper "${ipc_dir}/services/ai-credential.sh" "$service_user"; then
-        return 1
-    fi
+    remove_ai_leftovers
 
     # Install/update systemd service
     if [[ ! -f "$local_service_path" ]]; then
@@ -782,7 +484,7 @@ install_service() {
     resolved_service="$(mktemp "/tmp/${SERVICE_FILE}.XXXXXX")"
 
     if ! generate_unit_file "$local_service_path" "$resolved_service" \
-        "$ipc_dir" "$ipc_binary" "$AI_PROTECTION"; then
+        "$ipc_dir" "$ipc_binary"; then
 
         echo "ERROR: Failed to generate systemd service file."
         rm -f "$resolved_service"
@@ -906,11 +608,11 @@ if [[ "$(id -u)" -ne 0 ]]; then
     exit 1
 fi
 
-# --reset-ai-credential may appear anywhere on the command line.
+# --reset-ai-credential (2.2.0 betas) is no longer needed: say so and go on.
 ARGS=()
 for ARG in "$@"; do
     if [[ "$ARG" == "--reset-ai-credential" ]]; then
-        RESET_AI_CREDENTIAL=1
+        echo "Note: --reset-ai-credential is no longer used (Agent Chat was removed); ignoring it."
     else
         ARGS+=("$ARG")
     fi
