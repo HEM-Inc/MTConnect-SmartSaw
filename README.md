@@ -33,21 +33,6 @@ All containerized components are orchestrated with Docker Compose for simplified
 
 - **IPC Dashboard** (optional): A FastAPI-based web dashboard for local management of the SmartSaw IPC. Provides real-time container status, web-based install/upgrade/clean controls, certificate management, and user authentication. Runs as a systemd service on port 8000. Planned to become a core component in a future release.
 
-## Supported SmartSaw Models
-
-### DC Series
-- H130 (508mm x 508mm x 3048mm)
-- DC22 (572mm x 572mm x 3048mm)
-- DC26 (660mm x 660mm x 3048mm)
-- DC30 (762mm x 762mm x 3048mm)
-
-### WF Series
-- WF1827 (457mm x 686mm x 3048mm)
-- WF160 (635mm x 762mm x 3048mm)
-- WF190 (635mm x 1172mm x 3048mm)
-
-Each model is available in both standard and SCT (Smart Cut Technology) variants.
-
 ## Key Features
 
 - **Real-time Monitoring**: Track machine status, operational parameters, and performance metrics

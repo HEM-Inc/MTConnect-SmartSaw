@@ -1,13 +1,12 @@
 # version: "3.8"
 # Image pins: Watchtower updates each container within the tag it is pinned to, so saws
-# take patch releases automatically and a new minor (major for the adapter, whose
-# VERSIONING.md bumps the major for any config change) only with ssUpgrade, together
-# with the configs this repo copies to /etc. Bump a pin here to roll out a new version.
+# take patch releases automatically and a new minor only with ssUpgrade, together with
+# the configs this repo copies to /etc. Bump a pin here to roll out a new version.
 services:
   mtc_adapter:
     container_name: mtc_adapter
     hostname: mtc_adapter
-    image: hemsaw/smartsaw-adapter:2
+    image: hemsaw/smartsaw-adapter:2.1
     user: adapter
     labels:
       - "com.centurylinklabs.watchtower.enable=true"
