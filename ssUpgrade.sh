@@ -502,6 +502,18 @@ echo 'MTConnect agent.cfg found, continuing upgrade...'
 
 echo ""
 
+# The native adapter (hemadapter.service) is a leftover from before the adapter
+# moved into Docker (mtc_adapter). Where it is still enabled it polls the PLC a
+# second time and serves a feed nothing reads (port 2221), so stop it and keep
+# it from starting at boot. Its unit file and program are left in place:
+# 'sudo systemctl enable --now hemadapter' brings it back.
+if service_exists hemadapter; then
+    if systemctl is-enabled --quiet hemadapter 2>/dev/null || systemctl is-active --quiet hemadapter; then
+        echo "Disabling the legacy hemadapter systemd service (the adapter runs in Docker as mtc_adapter)..."
+        systemctl disable --now hemadapter || echo "WARNING: could not disable hemadapter.service"
+    fi
+fi
+
 # check if systemd services are running
 if systemctl is-active --quiet adapter || systemctl is-active --quiet ods || systemctl is-active --quiet mongod; then
     echo "Adapter, ODS and/or Mongodb is running as a systemd service, stopping the systemd services..."
