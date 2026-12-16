@@ -1,0 +1,49 @@
+name: AFG check
+
+# Parses every adapter AFG with the adapter image the saws run (the tag in
+# docker-compose.yml), so an AFG the adapter cannot load, such as one calling a function
+# it does not have, fails here, in its own pull request. It uses the adapter's
+# -dump-config mode, which needs no PLC or agent.
+on:
+  pull_request:
+    paths:
+      - "adapter/**"
+      - "docker-compose.yml"
+      - ".github/workflows/afg-check.yml"
+  push:
+    branches:
+      - dev
+      - main
+    paths:
+      - "adapter/**"
+      - "docker-compose.yml"
+      - ".github/workflows/afg-check.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  afg:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+      - name: Parse every AFG
+        run: |
+          image=$(grep -m1 -oE 'hemsaw/smartsaw-adapter:[^"[:space:]]+' docker-compose.yml)
+          [ -n "$image" ] || { echo "::error::no hemsaw/smartsaw-adapter image in docker-compose.yml"; exit 1; }
+          echo "adapter image: $image"
+          docker pull -q "$image"
+          fail=0
+          for afg in adapter/config/*.afg; do
+            if out=$(docker run --rm -v "$PWD/adapter:/w:ro" "$image" \
+                -dump-config "/w/config/$(basename "$afg")" /w/data/SmartSaw_alarms.json 2>&1 >/dev/null); then
+              echo "ok   $afg"
+            else
+              echo "::error file=$afg::$image cannot load this AFG"
+              echo "$out"
+              fail=1
+            fi
+          done
+          exit $fail
