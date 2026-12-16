@@ -31,7 +31,7 @@
 
 | Compose service | Container name | Image | Source repo (sibling) | Deps live in |
 |---|---|---|---|---|
-| adapter | `mtc_adapter` | `hemsaw/smartsaw-adapter:2` | `MTConnect-SmartAdapter` | `Dockerfile`, `conanfile.py` |
+| adapter | `mtc_adapter` | `hemsaw/smartsaw-adapter:2.1` | `MTConnect-SmartAdapter` | `Dockerfile`, `conanfile.py` |
 | agent | `mtc_agent` | `hemsaw/mtconnect:2.8` | `MTConnect-Agent` (of github.com/HEM-Inc/MTConnect) | `Dockerfile` |
 | mqtt | `mtc_broker` | `hemsaw/mosquitto:2.1` | `mosquitto` | `Dockerfile` (from `eclipse-mosquitto:openssl`) |
 | ods | `ods` | `hemsaw/ods:1.2` | `ODS` | `Dockerfile`, `conanfile adapter`, `conanfile.py` |
