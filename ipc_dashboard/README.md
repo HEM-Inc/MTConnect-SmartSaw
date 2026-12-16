@@ -267,6 +267,8 @@ These paths are read by the dashboard backend and exposed through the `/api/cert
 | 8883 | MQTT-TLS | Mosquitto Broker (TLS) | OT network and saw network / Bridge |
 | 27017 | TCP | MongoDB | Localhost only |
 
+The column is the intended reach. 9625 is limited to the saw network only once IPC Secure's ufw rules for Docker-published ports are installed (`ufw/ufw.sh`, HEM-Inc/IPC-Secure#9). Until then Docker publishes it to every network the IPC is on.
+
 ---
 
 ## Troubleshooting
